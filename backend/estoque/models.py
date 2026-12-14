@@ -90,9 +90,7 @@ class Veiculo(models.Model):
         ],
         help_text="Letras maiúsculas, sem hífen."
     )
-    marca = models.ForeignKey(
-        Marca, on_delete=models.PROTECT, related_name='veiculos'
-    )
+
     modelo = models.ForeignKey(
         Modelo, on_delete=models.PROTECT, related_name='veiculos'
     )
@@ -178,7 +176,7 @@ class Veiculo(models.Model):
     
     def clean(self):
         super().clean()
-        if self.situacao != self.situacao.VENDIDO:
+        if self.situacao != self.Situacao.VENDIDO:
             return
         erros = {}
         if self.data_venda is None:
