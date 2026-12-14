@@ -1,16 +1,17 @@
 from django.contrib import admin
 
+from auditoria.admin import AuditedModelAdminMixin
 from .models import Marca, Modelo, Veiculo
 
 
 @admin.register(Marca)
-class MarcaAdmin(admin.ModelAdmin):
+class MarcaAdmin(AuditedModelAdminMixin, admin.ModelAdmin):
     list_display = ["nome"]
     search_fields = ["nome"]
 
 
 @admin.register(Modelo)
-class ModeloAdmin(admin.ModelAdmin):
+class ModeloAdmin(AuditedModelAdminMixin, admin.ModelAdmin):
     list_display = ["nome", "marca"]
     list_filter = ["marca"]
     list_select_related = ["marca"]
@@ -19,7 +20,7 @@ class ModeloAdmin(admin.ModelAdmin):
 
 
 @admin.register(Veiculo)
-class VeiculoAdmin(admin.ModelAdmin):
+class VeiculoAdmin(AuditedModelAdminMixin, admin.ModelAdmin):
     list_display = [
         "placa",
         "modelo",
@@ -35,6 +36,15 @@ class VeiculoAdmin(admin.ModelAdmin):
     search_fields = ["placa"]
     autocomplete_fields = ["modelo"]
     readonly_fields = ["criado_em", "atualizado_em"]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        if not request.user.has_perm("estoque.change_vehicle_status"):
+            fields.append("situacao")
+        if not request.user.has_perm("estoque.change_vehicle_price"):
+            fields.append("preco_anunciado")
+        return tuple(fields)
+
     fieldsets = [
         ("Identificação", {
             "fields": ["placa", "modelo", "versao", "chassi", "renavam"],

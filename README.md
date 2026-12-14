@@ -16,6 +16,7 @@ Sistema de gestão para revendas de veículos. O projeto está em desenvolviment
 - Python 3.12
 - Django 6.1
 - Django REST Framework
+- django-filter
 - django-cors-headers
 - SQLite
 
@@ -25,8 +26,11 @@ Sistema de gestão para revendas de veículos. O projeto está em desenvolviment
 kambio/
 ├── backend/
 │   ├── core/                 # Configuração principal do Django
+│   ├── accounts/             # Usuários, sessões e permissões
+│   ├── auditoria/            # Trilha de auditoria
 │   ├── estoque/              # Aplicação de marcas, modelos e veículos
 │   │   ├── migrations/       # Migrações do banco de dados
+│   │   ├── api/              # Endpoints REST, filtros e serializers
 │   │   ├── admin.py          # Configuração do Django Admin
 │   │   └── models.py         # Modelos do domínio
 │   ├── db.sqlite3            # Banco local
@@ -66,11 +70,20 @@ Instale as dependências:
 pip install -r requirements.txt
 ```
 
-Crie ou atualize as tabelas do banco:
+Em um banco novo, crie as tabelas:
 
 ```bash
 python manage.py migrate
 ```
+
+Se estiver atualizando um banco local criado antes da adoção do usuário customizado, faça uma cópia de segurança e execute a migração de compatibilidade antes de `migrate`:
+
+```bash
+python manage.py prepare_existing_auth_users
+python manage.py migrate
+```
+
+O comando preserva os usuários existentes e os registros do Django Admin.
 
 Crie um usuário administrador:
 
@@ -95,10 +108,16 @@ O painel permite administrar:
 - Marcas
 - Modelos
 - Veículos
+- Funcionários e grupos de permissões
+- Registros de auditoria (somente leitura)
 
 ## API
 
-Os endpoints REST ainda não foram implementados. O projeto já contém Django REST Framework e a documentação de evolução da API está disponível em [API.md](./API.md).
+A API REST está disponível sob `/api/v1/`. Os recursos atuais incluem marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação e formato de erros está em [API.md](./API.md).
+
+Funcionários usam o modelo de usuário do Django com identificador UUID. As permissões são atribuídas pelos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`; operações que alteram preço anunciado ou situação de veículo exigem permissões específicas.
+
+As alterações feitas pela API e pelo Django Admin geram registros de auditoria com responsável, ação, entidade, data/hora e valores alterados. Senhas não são registradas.
 
 ## Regras principais
 
@@ -128,4 +147,7 @@ python manage.py shell
 
 # Executar os testes
 python manage.py test
+
+# Preparar um banco existente que ainda usa o usuário padrão do Django
+python manage.py prepare_existing_auth_users
 ```

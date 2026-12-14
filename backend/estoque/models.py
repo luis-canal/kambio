@@ -170,6 +170,12 @@ class Veiculo(models.Model):
         verbose_name = "veículo"
         verbose_name_plural = "veículos"
         ordering = ["-criado_em"]
+        permissions = [
+            ("change_vehicle_status", "Can change vehicle status"),
+            ("change_vehicle_price", "Can change advertised vehicle price"),
+            ("delete_vehicle_photo", "Can delete vehicle photos"),
+            ("view_inventory_analytics", "Can view inventory analytics"),
+        ]
 
     def __str__(self):
         return f"{self.modelo} - {self.placa}"
