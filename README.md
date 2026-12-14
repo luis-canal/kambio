@@ -98,6 +98,7 @@ python manage.py runserver
 ```
 
 A aplicação ficará disponível em `http://127.0.0.1:8000/`.
+O endereço raiz redireciona para o Django Admin em `/admin/`.
 
 ## Django Admin
 
