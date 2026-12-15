@@ -3,4 +3,39 @@
 {% block title %}Relatório geral de veículos{% endblock %}
 
 {% block content %}
+<h1>Relatório geral de veículos</h1>
+
+<section class="summary" aria-label="Resumo geral">
+	<p>Veículos: {{ summary.quantidade }}</p>
+	<p>Total de entrada: R$ {{ summary.total_entrada|floatformat:2 }}</p>
+	<p>Total anunciado: R$ {{ summary.total_anunciado|floatformat:2 }}</p>
+	<p>Total vendido: R$ {{ summary.total_venda|floatformat:2 }}</p>
+</section>
+
+<table>
+	<thead>
+		<tr>
+			<th>Veículo</th>
+			<th>Placa</th>
+			<th>Situação</th>
+			<th>Data de entrada</th>
+			<th>Data de saída</th>
+			<th>Valor de venda</th>
+		</tr>
+	</thead>
+	<tbody>
+		{% for vehicle in vehicles %}
+		<tr>
+			<td>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }} {{ vehicle.versao }}</td>
+			<td>{{ vehicle.placa }}</td>
+			<td>{{ vehicle.get_situacao_display }}</td>
+			<td>{{ vehicle.data_entrada|date:"d/m/Y" }}</td>
+			<td>{{ vehicle.data_venda|date:"d/m/Y"|default:"-" }}</td>
+			<td>R$ {{ vehicle.valor_venda|floatformat:2 }}</td>
+		</tr>
+		{% empty %}
+		<tr><td colspan="6">Nenhum veículo encontrado.</td></tr>
+		{% endfor %}
+	</tbody>
+</table>
 {% endblock %}

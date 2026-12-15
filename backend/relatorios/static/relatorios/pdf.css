@@ -12,3 +12,48 @@ body {
 .report {
     width: 100%;
 }
+
+.report-header {
+    text-align: right;
+}
+
+.issued-at {
+    color: #64748b;
+    font-size: 8pt;
+}
+
+.summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 16px 0;
+}
+
+.summary p {
+    border: 1px solid #e2e8f0;
+    padding: 8px;
+}
+
+table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+th,
+td {
+    border: 1px solid #e2e8f0;
+    padding: 6px;
+    text-align: left;
+}
+
+th {
+    background: #f1f5f9;
+}
+
+tbody tr:nth-child(even) {
+    background: #f8fafc;
+}
+
+tr {
+    break-inside: avoid;
+}

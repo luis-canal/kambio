@@ -3,4 +3,38 @@
 {% block title %}Estoque atual{% endblock %}
 
 {% block content %}
+<h1>Estoque atual</h1>
+
+<section class="summary" aria-label="Resumo do estoque">
+	<p>Veículos: {{ summary.quantidade }}</p>
+	<p>Total de entrada: R$ {{ summary.total_entrada|floatformat:2 }}</p>
+	<p>Total anunciado: R$ {{ summary.total_anunciado|floatformat:2 }}</p>
+</section>
+
+<table>
+	<thead>
+		<tr>
+			<th>Veículo</th>
+			<th>Ano</th>
+			<th>Placa</th>
+			<th>KM</th>
+			<th>Preço anunciado</th>
+			<th>Situação</th>
+		</tr>
+	</thead>
+	<tbody>
+		{% for vehicle in vehicles %}
+		<tr>
+			<td>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }} {{ vehicle.versao }}</td>
+			<td>{{ vehicle.ano_modelo }}</td>
+			<td>{{ vehicle.placa }}</td>
+			<td>{{ vehicle.quilometragem }}</td>
+			<td>R$ {{ vehicle.preco_anunciado|floatformat:2 }}</td>
+			<td>{{ vehicle.get_situacao_display }}</td>
+		</tr>
+		{% empty %}
+		<tr><td colspan="6">Nenhum veículo encontrado.</td></tr>
+		{% endfor %}
+	</tbody>
+</table>
 {% endblock %}

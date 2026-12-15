@@ -1,8 +1,10 @@
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.http import QueryDict
 from django.test import TestCase
+from django.urls import reverse
 
 from estoque.models import Marca, Modelo, Veiculo
 from relatorios.filters import EstoqueAtualFilter, EstoqueGeralFilter
@@ -263,3 +265,39 @@ class RelatorioFilterTests(TestCase):
             },
         )
         self.assertEqual(list(report["vehicles"]), [])
+
+    @patch("relatorios.views.render_pdf", return_value=b"%PDF-test")
+    def test_current_report_view_returns_inline_pdf(self, render_pdf):
+        self.create_vehicle("ABC1234")
+
+        response = self.client.get(reverse("relatorios:estoque-atual"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(
+            response["Content-Disposition"],
+            'inline; filename="estoque-atual.pdf"',
+        )
+        rendered_html = render_pdf.call_args.args[0]
+        self.assertIn("Estoque atual", rendered_html)
+        self.assertIn("ABC1234", rendered_html)
+
+    @patch("relatorios.views.render_pdf", return_value=b"%PDF-test")
+    def test_general_report_view_returns_inline_pdf(self, render_pdf):
+        self.create_vehicle(
+            "ABC1234",
+            status=Veiculo.Situacao.VENDIDO,
+            sale_date=date(2025, 2, 1),
+        )
+
+        response = self.client.get(reverse("relatorios:estoque-geral"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(
+            response["Content-Disposition"],
+            'inline; filename="estoque-geral.pdf"',
+        )
+        rendered_html = render_pdf.call_args.args[0]
+        self.assertIn("Relatório geral de veículos", rendered_html)
+        self.assertIn("Data de saída", rendered_html)

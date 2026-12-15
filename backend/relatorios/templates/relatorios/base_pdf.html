@@ -8,6 +8,11 @@
 </head>
 <body>
     <main class="report">
+        <header class="report-header">
+            <p class="issued-at">
+                Emitido em {{ emitted_at|date:"d/m/Y H:i" }}
+            </p>
+        </header>
         {% block content %}{% endblock %}
     </main>
 </body>
