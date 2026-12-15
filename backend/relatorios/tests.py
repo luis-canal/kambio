@@ -1,0 +1,168 @@
+from datetime import date
+
+from django.http import QueryDict
+from django.test import TestCase
+
+from estoque.models import Marca, Modelo, Veiculo
+from relatorios.filters import EstoqueAtualFilter, EstoqueGeralFilter
+
+
+class RelatorioFilterTests(TestCase):
+    def setUp(self):
+        honda = Marca.objects.create(nome="Honda")
+        toyota = Marca.objects.create(nome="Toyota")
+        self.civic = Modelo.objects.create(marca=honda, nome="Civic")
+        self.corolla = Modelo.objects.create(marca=toyota, nome="Corolla")
+
+    def create_vehicle(
+        self,
+        plate,
+        *,
+        model=None,
+        status=Veiculo.Situacao.DISPONIVEL,
+        model_year=2025,
+        entry_date=date(2025, 1, 15),
+        advertised_price="100000.00",
+        sale_date=None,
+    ):
+        values = {
+            "placa": plate,
+            "modelo": model or self.civic,
+            "versao": "Touring",
+            "chassi": f"9BWZZZ377VT00{plate[-2:]}AB",
+            "renavam": "".join(
+                character for character in plate if character.isdigit()
+            ).zfill(11),
+            "ano_fabricacao": model_year - 1,
+            "ano_modelo": model_year,
+            "cor": Veiculo.Cor.PRETA,
+            "combustivel": Veiculo.Combustivel.FLEX,
+            "cambio": Veiculo.Cambio.AUTOMATICO,
+            "quilometragem": 1000,
+            "data_entrada": entry_date,
+            "valor_entrada": "90000.00",
+            "preco_anunciado": advertised_price,
+            "situacao": status,
+        }
+        if sale_date is not None:
+            values["data_venda"] = sale_date
+            values["valor_venda"] = "98000.00"
+        return Veiculo.objects.create(**values)
+
+    def test_current_report_defaults_to_active_statuses(self):
+        active_statuses = (
+            Veiculo.Situacao.EM_PREPARACAO,
+            Veiculo.Situacao.DISPONIVEL,
+            Veiculo.Situacao.RESERVADO,
+        )
+        for index, status in enumerate(active_statuses):
+            self.create_vehicle(f"ABC123{index}", status=status)
+        self.create_vehicle("XYZ1234", status=Veiculo.Situacao.VENDIDO)
+        self.create_vehicle("DEF1235", status=Veiculo.Situacao.RETIRADO)
+
+        report_filter = EstoqueAtualFilter(queryset=Veiculo.objects.all())
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertEqual(report_filter.qs.count(), 3)
+
+    def test_status_filter_accepts_multiple_values(self):
+        available = self.create_vehicle("ABC1234")
+        reserved = self.create_vehicle(
+            "ABC1235", status=Veiculo.Situacao.RESERVADO
+        )
+        self.create_vehicle("ABC1236", status=Veiculo.Situacao.EM_PREPARACAO)
+        params = QueryDict(
+            "situacao=disponivel&situacao=reservado"
+        )
+
+        report_filter = EstoqueAtualFilter(
+            data=params, queryset=Veiculo.objects.all()
+        )
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertSetEqual(
+            set(report_filter.qs.values_list("pk", flat=True)),
+            {available.pk, reserved.pk},
+        )
+
+    def test_text_and_ranges_filter_brand_model_and_vehicle_fields(self):
+        matching = self.create_vehicle(
+            "ABC1234",
+            model=self.civic,
+            model_year=2024,
+            entry_date=date(2024, 5, 10),
+            advertised_price="110000.00",
+        )
+        self.create_vehicle(
+            "XYZ1234",
+            model=self.corolla,
+            model_year=2025,
+            entry_date=date(2025, 5, 10),
+            advertised_price="120000.00",
+        )
+        params = QueryDict(
+            "busca=hon&ano_min=2024&ano_max=2024&"
+            "data_entrada_de=2024-01-01&data_entrada_ate=2024-12-31&"
+            "preco_min=100000&preco_max=115000"
+        )
+
+        report_filter = EstoqueAtualFilter(
+            data=params, queryset=Veiculo.objects.all()
+        )
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertEqual(list(report_filter.qs), [matching])
+
+    def test_text_search_matches_model_name(self):
+        matching = self.create_vehicle("ABC1234", model=self.civic)
+        self.create_vehicle("XYZ1234", model=self.corolla)
+
+        report_filter = EstoqueAtualFilter(
+            data=QueryDict("busca=civi"), queryset=Veiculo.objects.all()
+        )
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertEqual(list(report_filter.qs), [matching])
+
+    def test_general_report_defaults_to_all_statuses(self):
+        vehicles = []
+        for index, status in enumerate(Veiculo.Situacao.values):
+            sale_date = date(2025, 1, 15) if status == Veiculo.Situacao.VENDIDO else None
+            vehicles.append(
+                self.create_vehicle(
+                    f"ABC123{index}", status=status, sale_date=sale_date
+                )
+            )
+
+        report_filter = EstoqueGeralFilter(queryset=Veiculo.objects.all())
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertSetEqual(
+            set(report_filter.qs.values_list("pk", flat=True)),
+            {vehicle.pk for vehicle in vehicles},
+        )
+
+    def test_general_report_accepts_all_statuses_and_sale_date_range(self):
+        sold_in_range = self.create_vehicle(
+            "ABC1234",
+            status=Veiculo.Situacao.VENDIDO,
+            sale_date=date(2025, 3, 10),
+        )
+        self.create_vehicle(
+            "ABC1235",
+            status=Veiculo.Situacao.VENDIDO,
+            sale_date=date(2025, 8, 10),
+        )
+        self.create_vehicle(
+            "ABC1236", status=Veiculo.Situacao.RETIRADO
+        )
+        params = QueryDict(
+            "data_saida_de=2025-03-01&data_saida_ate=2025-03-31"
+        )
+
+        report_filter = EstoqueGeralFilter(
+            data=params, queryset=Veiculo.objects.all()
+        )
+
+        self.assertTrue(report_filter.is_valid())
+        self.assertEqual(list(report_filter.qs), [sold_in_range])
