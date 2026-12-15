@@ -1,0 +1,1 @@
+"""Motor compartilhado de renderização de documentos PDF."""

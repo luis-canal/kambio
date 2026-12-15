@@ -25,6 +25,7 @@ urlpatterns = [
         name='home',
     ),
     path('admin/', admin.site.urls),
+    path('relatorios/', include('relatorios.urls')),
     path('api/v1/', include('accounts.urls')),
     path('api/v1/', include('estoque.api.urls')),
 ]

@@ -1,0 +1,1 @@
+"""Consultas e totalizadores dos relatórios de estoque."""

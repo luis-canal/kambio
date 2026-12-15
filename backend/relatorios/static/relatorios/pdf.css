@@ -1,0 +1,14 @@
+@page {
+    size: A4 portrait;
+    margin: 15mm;
+}
+
+body {
+    color: #1f2937;
+    font-family: sans-serif;
+    font-size: 10pt;
+}
+
+.report {
+    width: 100%;
+}

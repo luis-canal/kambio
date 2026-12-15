@@ -42,7 +42,8 @@ INSTALLED_APPS = [
     'django_filters',
     'accounts.apps.AccountsConfig',
     'auditoria.apps.AuditoriaConfig',
-    'estoque.apps.EstoqueConfig'
+    'estoque.apps.EstoqueConfig',
+    'relatorios.apps.RelatoriosConfig',
 ]
 
 MIDDLEWARE = [

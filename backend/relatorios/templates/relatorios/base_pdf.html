@@ -1,0 +1,14 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>{% block title %}Relatório{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'relatorios/pdf.css' %}">
+</head>
+<body>
+    <main class="report">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>
