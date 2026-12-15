@@ -1,22 +1,36 @@
 {% extends "relatorios/base_pdf.html" %}
 
 {% block title %}Relatório geral de veículos{% endblock %}
+{% block report_heading %}Relatório geral de veículos{% endblock %}
 
 {% block content %}
-<h1>Relatório geral de veículos</h1>
-
 <section class="summary" aria-label="Resumo geral">
-	<p>Veículos: {{ summary.quantidade }}</p>
-	<p>Total de entrada: R$ {{ summary.total_entrada|floatformat:2 }}</p>
-	<p>Total anunciado: R$ {{ summary.total_anunciado|floatformat:2 }}</p>
-	<p>Total vendido: R$ {{ summary.total_venda|floatformat:2 }}</p>
+	<div class="summary-card">
+		<span class="summary-label">Veículos listados</span>
+		<strong class="summary-value">{{ summary.quantidade }}</strong>
+	</div>
+	<div class="summary-card">
+		<span class="summary-label">Total investido</span>
+		<strong class="summary-value">R$ {{ summary.total_entrada|floatformat:2 }}</strong>
+	</div>
+	<div class="summary-card">
+		<span class="summary-label">Total anunciado</span>
+		<strong class="summary-value">R$ {{ summary.total_anunciado|floatformat:2 }}</strong>
+	</div>
+	<div class="summary-card">
+		<span class="summary-label">Total vendido</span>
+		<strong class="summary-value">R$ {{ summary.total_venda|floatformat:2 }}</strong>
+	</div>
 </section>
 
-<table>
+<table class="vehicle-table vehicle-table--general">
 	<thead>
 		<tr>
 			<th>Veículo</th>
+			<th>Ano</th>
 			<th>Placa</th>
+			<th>KM</th>
+			<th>Anunciado</th>
 			<th>Situação</th>
 			<th>Data de entrada</th>
 			<th>Data de saída</th>
@@ -26,15 +40,29 @@
 	<tbody>
 		{% for vehicle in vehicles %}
 		<tr>
-			<td>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }} {{ vehicle.versao }}</td>
-			<td>{{ vehicle.placa }}</td>
-			<td>{{ vehicle.get_situacao_display }}</td>
-			<td>{{ vehicle.data_entrada|date:"d/m/Y" }}</td>
-			<td>{{ vehicle.data_venda|date:"d/m/Y"|default:"-" }}</td>
-			<td>R$ {{ vehicle.valor_venda|floatformat:2 }}</td>
+			<td class="vehicle-cell">
+                <span>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }}</span>
+                {% if vehicle.versao %}<small>{{ vehicle.versao }}</small>{% endif %}
+            </td>
+			<td class="year-cell">{{ vehicle.ano_modelo }}</td>
+			<td class="plate-cell">{{ vehicle.placa }}</td>
+			<td class="number-cell">{{ vehicle.quilometragem }}</td>
+			<td class="money-cell">
+                {% if vehicle.preco_anunciado %}R$ {{ vehicle.preco_anunciado|floatformat:2 }}{% else %}-{% endif %}
+            </td>
+			<td class="status-cell">
+                <span class="badge badge--{{ vehicle.situacao }}">{{ vehicle.get_situacao_display }}</span>
+            </td>
+			<td class="date-cell">{{ vehicle.data_entrada|date:"d/m/Y" }}</td>
+			<td class="date-cell">
+                {% if vehicle.situacao == "vendido" %}{{ vehicle.data_venda|date:"d/m/Y" }}{% else %}-{% endif %}
+            </td>
+			<td class="money-cell">
+                {% if vehicle.situacao == "vendido" %}R$ {{ vehicle.valor_venda|floatformat:2 }}{% else %}-{% endif %}
+            </td>
 		</tr>
 		{% empty %}
-		<tr><td colspan="6">Nenhum veículo encontrado.</td></tr>
+		<tr><td colspan="9">Nenhum veículo encontrado.</td></tr>
 		{% endfor %}
 	</tbody>
 </table>

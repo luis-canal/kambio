@@ -1,17 +1,25 @@
 {% extends "relatorios/base_pdf.html" %}
 
-{% block title %}Estoque atual{% endblock %}
+{% block title %}Relatório de estoque atual{% endblock %}
+{% block report_heading %}Estoque atual{% endblock %}
 
 {% block content %}
-<h1>Estoque atual</h1>
-
 <section class="summary" aria-label="Resumo do estoque">
-	<p>Veículos: {{ summary.quantidade }}</p>
-	<p>Total de entrada: R$ {{ summary.total_entrada|floatformat:2 }}</p>
-	<p>Total anunciado: R$ {{ summary.total_anunciado|floatformat:2 }}</p>
+	<div class="summary-card">
+		<span class="summary-label">Veículos listados</span>
+		<strong class="summary-value">{{ summary.quantidade }}</strong>
+	</div>
+	<div class="summary-card">
+		<span class="summary-label">Total investido</span>
+		<strong class="summary-value">R$ {{ summary.total_entrada|floatformat:2 }}</strong>
+	</div>
+	<div class="summary-card">
+		<span class="summary-label">Total anunciado</span>
+		<strong class="summary-value">R$ {{ summary.total_anunciado|floatformat:2 }}</strong>
+	</div>
 </section>
 
-<table>
+<table class="vehicle-table">
 	<thead>
 		<tr>
 			<th>Veículo</th>
@@ -25,12 +33,19 @@
 	<tbody>
 		{% for vehicle in vehicles %}
 		<tr>
-			<td>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }} {{ vehicle.versao }}</td>
-			<td>{{ vehicle.ano_modelo }}</td>
-			<td>{{ vehicle.placa }}</td>
-			<td>{{ vehicle.quilometragem }}</td>
-			<td>R$ {{ vehicle.preco_anunciado|floatformat:2 }}</td>
-			<td>{{ vehicle.get_situacao_display }}</td>
+			<td class="vehicle-cell">
+                <span>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }}</span>
+                {% if vehicle.versao %}<small>{{ vehicle.versao }}</small>{% endif %}
+            </td>
+			<td class="year-cell">{{ vehicle.ano_modelo }}</td>
+			<td class="plate-cell">{{ vehicle.placa }}</td>
+			<td class="number-cell">{{ vehicle.quilometragem }}</td>
+			<td class="money-cell">
+                {% if vehicle.preco_anunciado %}R$ {{ vehicle.preco_anunciado|floatformat:2 }}{% else %}Não anunciado{% endif %}
+            </td>
+			<td class="status-cell">
+                <span class="badge badge--{{ vehicle.situacao }}">{{ vehicle.get_situacao_display }}</span>
+            </td>
 		</tr>
 		{% empty %}
 		<tr><td colspan="6">Nenhum veículo encontrado.</td></tr>

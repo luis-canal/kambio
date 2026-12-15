@@ -1,12 +1,19 @@
 @page {
     size: A4 portrait;
-    margin: 15mm;
+    margin: 14mm 11mm 17mm;
+
+    @bottom-center {
+        color: #64748b;
+        content: "Página " counter(page) " de " counter(pages);
+        font-family: sans-serif;
+        font-size: 8pt;
+    }
 }
 
 body {
-    color: #1f2937;
+    color: #17212b;
     font-family: sans-serif;
-    font-size: 10pt;
+    font-size: 8.5pt;
 }
 
 .report {
@@ -14,40 +21,204 @@ body {
 }
 
 .report-header {
+    align-items: flex-start;
+    border-bottom: 2px solid #163b4d;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    page-break-inside: avoid;
+}
+
+.header-spacer,
+.report-title,
+.report-meta {
+    flex: 1;
+}
+
+.report-title {
+    text-align: center;
+}
+
+.report-title h1 {
+    color: #163b4d;
+    font-size: 18pt;
+    font-weight: 700;
+    margin: 4px 0;
+}
+
+.report-meta {
+    color: #40515c;
+    font-size: 7pt;
     text-align: right;
 }
 
 .issued-at {
-    color: #64748b;
+    color: #40515c;
     font-size: 8pt;
+    margin: 0 0 5px;
+}
+
+.filter-heading {
+    color: #163b4d;
+    font-weight: 700;
+    margin: 0 0 2px;
+}
+
+.filter-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.filter-list li {
+    margin: 1px 0;
 }
 
 .summary {
     display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    margin: 16px 0;
+    gap: 6px;
+    margin: 12px 0;
 }
 
-.summary p {
-    border: 1px solid #e2e8f0;
-    padding: 8px;
+.summary-card {
+    background: #f1f6f7;
+    border-left: 3px solid #2b7880;
+    flex: 1;
+    min-width: 0;
+    padding: 7px 8px;
+}
+
+.summary-label,
+.summary-value {
+    display: block;
+}
+
+.summary-label {
+    color: #53636c;
+    font-size: 7pt;
+    margin-bottom: 4px;
+}
+
+.summary-value {
+    color: #163b4d;
+    font-size: 10pt;
 }
 
 table {
     border-collapse: collapse;
+    table-layout: fixed;
     width: 100%;
 }
 
 th,
 td {
     border: 1px solid #e2e8f0;
-    padding: 6px;
-    text-align: left;
+    overflow-wrap: break-word;
+    padding: 5px 4px;
+    vertical-align: middle;
 }
 
 th {
-    background: #f1f5f9;
+    background: #eaf0f2;
+    color: #163b4d;
+    font-size: 7pt;
+    font-weight: 700;
+    text-align: left;
+}
+
+thead {
+    display: table-header-group;
+}
+
+th:nth-child(2),
+.year-cell,
+.plate-cell,
+.status-cell {
+    text-align: center;
+}
+
+.number-cell,
+.money-cell {
+    text-align: right;
+}
+
+.date-cell {
+    text-align: center;
+    white-space: nowrap;
+}
+
+.vehicle-cell,
+.year-cell {
+    font-family: monospace;
+    font-weight: 700;
+}
+
+.vehicle-cell small {
+    color: #53636c;
+    display: block;
+    font-size: 7pt;
+    font-weight: 400;
+}
+
+.vehicle-table th:nth-child(1) { width: 30%; }
+.vehicle-table th:nth-child(2) { width: 8%; }
+.vehicle-table th:nth-child(3) { width: 13%; }
+.vehicle-table th:nth-child(4) { width: 10%; }
+.vehicle-table th:nth-child(5) { width: 21%; }
+.vehicle-table th:nth-child(6) { width: 18%; }
+
+.vehicle-table--general {
+    font-size: 6.5pt;
+}
+
+.vehicle-table--general th {
+    font-size: 6pt;
+    padding: 4px 2px;
+}
+
+.vehicle-table--general td {
+    padding: 4px 2px;
+}
+
+.vehicle-table--general th:nth-child(1) { width: 22%; }
+.vehicle-table--general th:nth-child(2) { width: 6%; }
+.vehicle-table--general th:nth-child(3) { width: 9%; }
+.vehicle-table--general th:nth-child(4) { width: 7%; }
+.vehicle-table--general th:nth-child(5) { width: 12%; }
+.vehicle-table--general th:nth-child(6) { width: 11%; }
+.vehicle-table--general th:nth-child(7) { width: 9%; }
+.vehicle-table--general th:nth-child(8) { width: 9%; }
+.vehicle-table--general th:nth-child(9) { width: 15%; }
+
+.badge {
+    border-radius: 999px;
+    display: inline-block;
+    font-size: 6.5pt;
+    font-weight: 700;
+    padding: 3px 5px;
+    white-space: nowrap;
+}
+
+.badge--disponivel {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.badge--em_preparacao {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.badge--reservado {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.badge--vendido,
+.badge--retirado {
+    background: #e5e7eb;
+    color: #374151;
 }
 
 tbody tr:nth-child(even) {

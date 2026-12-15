@@ -9,9 +9,21 @@
 <body>
     <main class="report">
         <header class="report-header">
-            <p class="issued-at">
-                Emitido em {{ emitted_at|date:"d/m/Y H:i" }}
-            </p>
+            <div class="header-spacer"></div>
+            <div class="report-title">
+                <h1>{% block report_heading %}Relatório{% endblock %}</h1>
+            </div>
+            <div class="report-meta">
+                <p class="issued-at">
+                    Emitido em {{ emitted_at|date:"d/m/Y H:i" }}
+                </p>
+                <p class="filter-heading">Filtros aplicados</p>
+                <ul class="filter-list">
+                    {% for filter in filters_applied %}
+                    <li>{{ filter }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
         </header>
         {% block content %}{% endblock %}
     </main>

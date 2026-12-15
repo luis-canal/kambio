@@ -281,6 +281,9 @@ class RelatorioFilterTests(TestCase):
         rendered_html = render_pdf.call_args.args[0]
         self.assertIn("Estoque atual", rendered_html)
         self.assertIn("ABC1234", rendered_html)
+        self.assertIn("Filtros aplicados", rendered_html)
+        self.assertIn("Disponível", rendered_html)
+        self.assertIn("Total investido", rendered_html)
 
     @patch("relatorios.views.render_pdf", return_value=b"%PDF-test")
     def test_general_report_view_returns_inline_pdf(self, render_pdf):
@@ -301,3 +304,4 @@ class RelatorioFilterTests(TestCase):
         rendered_html = render_pdf.call_args.args[0]
         self.assertIn("Relatório geral de veículos", rendered_html)
         self.assertIn("Data de saída", rendered_html)
+        self.assertIn("Total vendido", rendered_html)
