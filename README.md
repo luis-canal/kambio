@@ -9,6 +9,7 @@ Sistema de gestão para revendas de veículos. O projeto está em desenvolviment
 - Cadastro de veículos com identificação, características, aquisição e situação.
 - Validação de dados únicos e formatos de placa, chassi e RENAVAM.
 - Interface administrativa do Django.
+- Relatórios de estoque em PDF, com filtros por query string.
 - Banco de dados SQLite em ambiente local.
 
 ## Tecnologias
@@ -17,6 +18,7 @@ Sistema de gestão para revendas de veículos. O projeto está em desenvolviment
 - Django 6.1
 - Django REST Framework
 - django-filter
+- WeasyPrint
 - django-cors-headers
 - SQLite
 
@@ -28,14 +30,18 @@ kambio/
 │   ├── core/                 # Configuração principal do Django
 │   ├── accounts/             # Usuários, sessões e permissões
 │   ├── auditoria/            # Trilha de auditoria
-│   ├── estoque/              # Aplicação de marcas, modelos e veículos
-│   │   ├── migrations/       # Migrações do banco de dados
+│   ├── estoque/              # Marcas, modelos e veículos
 │   │   ├── api/              # Endpoints REST, filtros e serializers
+│   │   ├── migrations/       # Migrações do banco de dados
 │   │   ├── admin.py          # Configuração do Django Admin
 │   │   └── models.py         # Modelos do domínio
+│   ├── relatorios/           # Relatórios HTML/PDF do estoque
+│   │   ├── services/         # Consultas de estoque e motor PDF
+│   │   ├── templates/        # Templates dos relatórios
+│   │   └── static/           # CSS para PDF
 │   ├── db.sqlite3            # Banco local
 │   └── requirements.txt      # Dependências Python
-├── API.md                    # Documentação da API
+├── API.md                    # Documentação da API e dos relatórios
 └── README.md
 ```
 
@@ -44,6 +50,15 @@ kambio/
 - Python 3.12 ou superior
 - `pip`
 - Ambiente virtual Python
+
+## Dependências de sistema do PDF (Debian/Ubuntu)
+
+O WeasyPrint precisa das bibliotecas nativas Pango e HarfBuzz para renderizar os PDFs. Instale-as no sistema operacional:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0
+```
 
 ## Configuração local
 
@@ -54,7 +69,7 @@ cd backend
 python3.12 -m venv .venv
 ```
 
-Ative o ambiente virtual:
+Ative o ambiente virtual, se desejar:
 
 ```bash
 # Linux/macOS
@@ -67,20 +82,20 @@ source .venv/bin/activate
 Instale as dependências:
 
 ```bash
-pip install -r requirements.txt
+./.venv/bin/pip install -r requirements.txt
 ```
 
-Em um banco novo, crie as tabelas:
+Os comandos Django abaixo usam diretamente o executável do ambiente virtual. Em um banco novo, crie as tabelas:
 
 ```bash
-python manage.py migrate
+./.venv/bin/python manage.py migrate
 ```
 
 Se estiver atualizando um banco local criado antes da adoção do usuário customizado, faça uma cópia de segurança e execute a migração de compatibilidade antes de `migrate`:
 
 ```bash
-python manage.py prepare_existing_auth_users
-python manage.py migrate
+./.venv/bin/python manage.py prepare_existing_auth_users
+./.venv/bin/python manage.py migrate
 ```
 
 O comando preserva os usuários existentes e os registros do Django Admin.
@@ -88,17 +103,16 @@ O comando preserva os usuários existentes e os registros do Django Admin.
 Crie um usuário administrador:
 
 ```bash
-python manage.py createsuperuser
+./.venv/bin/python manage.py createsuperuser
 ```
 
 Inicie o servidor de desenvolvimento:
 
 ```bash
-python manage.py runserver
+./.venv/bin/python manage.py runserver
 ```
 
-A aplicação ficará disponível em `http://127.0.0.1:8000/`.
-O endereço raiz redireciona para o Django Admin em `/admin/`.
+A aplicação ficará disponível em `http://127.0.0.1:8000/`. O endereço raiz redireciona para o Django Admin em `/admin/`.
 
 ## Django Admin
 
@@ -112,9 +126,11 @@ O painel permite administrar:
 - Funcionários e grupos de permissões
 - Registros de auditoria (somente leitura)
 
-## API
+## API e relatórios
 
-A API REST está disponível sob `/api/v1/`. Os recursos atuais incluem marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação e formato de erros está em [API.md](./API.md).
+A API REST está disponível sob `/api/v1/`. Os recursos atuais incluem marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação, relatórios e formato de erros está em [API.md](./API.md).
+
+Os relatórios PDF são servidos nas rotas raiz `/relatorios/estoque/atual/` e `/relatorios/estoque/geral/`, fora do prefixo `/api/v1/`. Ambos exigem sessão autenticada e a permissão `estoque.view_inventory_analytics`, concedida aos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`.
 
 Funcionários usam o modelo de usuário do Django com identificador UUID. As permissões são atribuídas pelos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`; operações que alteram preço anunciado ou situação de veículo exigem permissões específicas.
 
@@ -135,20 +151,20 @@ As alterações feitas pela API e pelo Django Admin geram registros de auditoria
 
 ```bash
 # Validar a configuração do projeto
-python manage.py check
+./.venv/bin/python manage.py check
 
 # Criar novas migrações após alterar os modelos
-python manage.py makemigrations
+./.venv/bin/python manage.py makemigrations
 
 # Aplicar migrações pendentes
-python manage.py migrate
+./.venv/bin/python manage.py migrate
 
 # Abrir o shell interativo do Django
-python manage.py shell
+./.venv/bin/python manage.py shell
 
 # Executar os testes
-python manage.py test
+./.venv/bin/python manage.py test
 
 # Preparar um banco existente que ainda usa o usuário padrão do Django
-python manage.py prepare_existing_auth_users
+./.venv/bin/python manage.py prepare_existing_auth_users
 ```

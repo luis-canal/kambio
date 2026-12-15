@@ -2,6 +2,8 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.http import QueryDict
 from django.test import TestCase
 from django.urls import reverse
@@ -16,6 +18,7 @@ from relatorios.services.estoque_service import (
 
 class RelatorioFilterTests(TestCase):
     def setUp(self):
+        self.vehicle_index = 0
         honda = Marca.objects.create(nome="Honda")
         toyota = Marca.objects.create(nome="Toyota")
         self.civic = Modelo.objects.create(marca=honda, nome="Civic")
@@ -38,10 +41,8 @@ class RelatorioFilterTests(TestCase):
             "placa": plate,
             "modelo": model or self.civic,
             "versao": "Touring",
-            "chassi": f"9BWZZZ377VT00{plate[-2:]}AB",
-            "renavam": "".join(
-                character for character in plate if character.isdigit()
-            ).zfill(11),
+            "chassi": f"9BWZZZ377VT{self.vehicle_index:04d}AB",
+            "renavam": f"{self.vehicle_index:011d}",
             "ano_fabricacao": model_year - 1,
             "ano_modelo": model_year,
             "cor": Veiculo.Cor.PRETA,
@@ -56,7 +57,21 @@ class RelatorioFilterTests(TestCase):
         if sale_date is not None:
             values["data_venda"] = sale_date
             values["valor_venda"] = sale_amount
+        self.vehicle_index += 1
         return Veiculo.objects.create(**values)
+
+    def authenticate_with_inventory_permission(self):
+        user = get_user_model().objects.create_user(
+            username="report-user",
+            full_name="Usuário de relatórios",
+            password="test-password",
+        )
+        permission = Permission.objects.get(
+            content_type__app_label="estoque",
+            codename="view_inventory_analytics",
+        )
+        user.user_permissions.add(permission)
+        self.client.force_login(user)
 
     def test_current_report_defaults_to_active_statuses(self):
         active_statuses = (
@@ -69,7 +84,9 @@ class RelatorioFilterTests(TestCase):
         self.create_vehicle("XYZ1234", status=Veiculo.Situacao.VENDIDO)
         self.create_vehicle("DEF1235", status=Veiculo.Situacao.RETIRADO)
 
-        report_filter = EstoqueAtualFilter(queryset=Veiculo.objects.all())
+        report_filter = EstoqueAtualFilter(
+            data=QueryDict(""), queryset=Veiculo.objects.all()
+        )
 
         self.assertTrue(report_filter.is_valid())
         self.assertEqual(report_filter.qs.count(), 3)
@@ -147,7 +164,9 @@ class RelatorioFilterTests(TestCase):
                 )
             )
 
-        report_filter = EstoqueGeralFilter(queryset=Veiculo.objects.all())
+        report_filter = EstoqueGeralFilter(
+            data=QueryDict(""), queryset=Veiculo.objects.all()
+        )
 
         self.assertTrue(report_filter.is_valid())
         self.assertSetEqual(
@@ -268,6 +287,7 @@ class RelatorioFilterTests(TestCase):
 
     @patch("relatorios.views.render_pdf", return_value=b"%PDF-test")
     def test_current_report_view_returns_inline_pdf(self, render_pdf):
+        self.authenticate_with_inventory_permission()
         self.create_vehicle("ABC1234")
 
         response = self.client.get(reverse("relatorios:estoque-atual"))
@@ -287,6 +307,7 @@ class RelatorioFilterTests(TestCase):
 
     @patch("relatorios.views.render_pdf", return_value=b"%PDF-test")
     def test_general_report_view_returns_inline_pdf(self, render_pdf):
+        self.authenticate_with_inventory_permission()
         self.create_vehicle(
             "ABC1234",
             status=Veiculo.Situacao.VENDIDO,
@@ -305,3 +326,30 @@ class RelatorioFilterTests(TestCase):
         self.assertIn("Relatório geral de veículos", rendered_html)
         self.assertIn("Data de saída", rendered_html)
         self.assertIn("Total vendido", rendered_html)
+
+    def test_report_views_require_authentication(self):
+        response = self.client.get(reverse("relatorios:estoque-atual"))
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_report_views_require_inventory_analytics_permission(self):
+        user = get_user_model().objects.create_user(
+            username="without-report-permission",
+            full_name="Usuário sem permissão",
+            password="test-password",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("relatorios:estoque-atual"))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_employee_group_has_inventory_analytics_permission(self):
+        employee_group = Group.objects.get(name="FUNCIONÁRIO")
+
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="estoque",
+                codename="view_inventory_analytics",
+            ).exists()
+        )

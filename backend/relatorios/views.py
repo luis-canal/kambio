@@ -1,3 +1,4 @@
+from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.template.loader import render_to_string
@@ -87,6 +88,8 @@ def _render_report(request, *, report_service, template_name, filename):
     return response
 
 
+@login_required
+@permission_required("estoque.view_inventory_analytics", raise_exception=True)
 def estoque_atual(request):
     return _render_report(
         request,
@@ -96,6 +99,8 @@ def estoque_atual(request):
     )
 
 
+@login_required
+@permission_required("estoque.view_inventory_analytics", raise_exception=True)
 def estoque_geral(request):
     return _render_report(
         request,

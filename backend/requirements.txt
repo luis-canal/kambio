@@ -3,5 +3,5 @@ Django==6.1.4
 django-cors-headers==4.9.0
 djangorestframework==3.18.3
 django-filter==25.2
-weasyprint
+WeasyPrint==70.0
 sqlparse==0.6.1

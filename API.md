@@ -99,9 +99,45 @@ Permissões granulares de veículo:
 | `estoque.change_vehicle_status` | Enviar `situacao` ao criar ou alterar veículo |
 | `estoque.change_vehicle_price` | Enviar `preco_anunciado` ao criar ou alterar veículo |
 | `estoque.delete_vehicle_photo` | Permissão reservada para o módulo de fotos |
-| `estoque.view_inventory_analytics` | Permissão reservada para indicadores de estoque |
+| `estoque.view_inventory_analytics` | Acessar relatórios PDF de estoque |
 
-As duas últimas permissões estão definidas, mas seus respectivos recursos ainda não existem. As permissões padrão `add_*`, `view_*`, `change_*` e `delete_*` também são aplicadas a marcas e modelos. Grupos e permissões podem ser administrados no Django Admin.
+As permissões padrão `add_*`, `view_*`, `change_*` e `delete_*` também são aplicadas a marcas e modelos. Grupos e permissões podem ser administrados no Django Admin. Os grupos `ADMINISTRADOR` e `FUNCIONÁRIO` recebem `estoque.view_inventory_analytics` por padrão.
+
+## Relatórios PDF de estoque
+
+Os relatórios são endpoints GET na raiz do servidor, fora do prefixo `/api/v1/`. Ambos exigem sessão autenticada e a permissão `estoque.view_inventory_analytics`; os grupos padrão `ADMINISTRADOR` e `FUNCIONÁRIO` têm acesso. A resposta é `application/pdf` com `Content-Disposition: inline` para exibição no navegador.
+
+| Método | Caminho | Acesso | Descrição |
+|---|---|---|---|
+| `GET` | `/relatorios/estoque/atual/` | Sessão + `estoque.view_inventory_analytics` | PDF do estoque em preparação, disponível e reservado |
+| `GET` | `/relatorios/estoque/geral/` | Sessão + `estoque.view_inventory_analytics` | PDF de veículos em todos os status |
+
+Os parâmetros abaixo podem ser combinados nos dois relatórios:
+
+| Parâmetro | Formato | Descrição |
+|---|---|---|
+| `situacao` | valor repetido | Filtra status; envie um parâmetro por status. Sem parâmetro, aplica o conjunto padrão do relatório. |
+| `busca` | texto | Busca parcial, sem diferenciar maiúsculas, no nome da marca ou do modelo. |
+| `ano_min`, `ano_max` | inteiro | Limites inclusivos de `ano_modelo`. |
+| `data_entrada_de`, `data_entrada_ate` | `YYYY-MM-DD` | Limites inclusivos de data de entrada. |
+| `preco_min`, `preco_max` | decimal | Limites inclusivos de preço anunciado. |
+| `data_saida_de`, `data_saida_ate` | `YYYY-MM-DD` | Apenas no relatório geral; filtra `data_venda` pelos limites inclusivos. |
+
+O estoque atual aceita `em_preparacao`, `disponivel` e `reservado`. O geral aceita também `vendido` e `retirado`. O período de saída usa `data_venda`; por isso, veículos retirados sem data de venda não correspondem a esse filtro. Parâmetros inválidos retornam `400 Bad Request`; uma sessão sem permissão recebe `403 Forbidden`.
+
+Exemplo de relatório atual com dois status e outros filtros:
+
+```http
+GET /relatorios/estoque/atual/?situacao=disponivel&situacao=reservado&busca=honda&ano_min=2023&ano_max=2025&preco_min=50000&preco_max=150000
+```
+
+Exemplo de relatório geral por período de saída:
+
+```http
+GET /relatorios/estoque/geral/?data_saida_de=2025-01-01&data_saida_ate=2025-12-31
+```
+
+Para geração do PDF, o backend depende do pacote Python `WeasyPrint` e das bibliotecas de sistema Pango e HarfBuzz (`libpango-1.0-0`, `libpangoft2-1.0-0` e `libharfbuzz0b` em Debian/Ubuntu). Consulte o `README.md` para instalação local.
 
 ## Recursos de estoque
 
@@ -265,4 +301,4 @@ Os registros são gerados pelo backend e podem ser consultados em modo somente l
 
 ## Recursos ainda não disponíveis
 
-Não há endpoints para clientes, vendas, fotografias ou indicadores/dashboard; as permissões reservadas para fotos e analytics não habilitam recursos inexistentes.
+Não há endpoints para clientes, vendas, fotografias ou dashboard. A permissão de analytics dá acesso somente aos relatórios PDF descritos acima; não há endpoints de indicadores JSON.

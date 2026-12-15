@@ -33,6 +33,7 @@ def ensure_default_groups(sender, apps, using, **kwargs):
             "view_veiculo",
             "add_veiculo",
             "change_veiculo",
+            "view_inventory_analytics",
         ),
     )
     employee_group.permissions.add(*employee_permissions)
