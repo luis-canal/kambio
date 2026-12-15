@@ -1,4 +1,5 @@
 {% extends "relatorios/base_pdf.html" %}
+{% load relatorios_format %}
 
 {% block title %}Relatório de estoque atual{% endblock %}
 {% block report_heading %}Estoque atual{% endblock %}
@@ -7,15 +8,15 @@
 <section class="summary" aria-label="Resumo do estoque">
 	<div class="summary-card">
 		<span class="summary-label">Veículos listados</span>
-		<strong class="summary-value">{{ summary.quantidade }}</strong>
+		<strong class="summary-value">{{ summary.quantidade|br_number }}</strong>
 	</div>
 	<div class="summary-card">
 		<span class="summary-label">Total investido</span>
-		<strong class="summary-value">R$ {{ summary.total_entrada|floatformat:2 }}</strong>
+		<strong class="summary-value">R$ {{ summary.total_entrada|br_number:2 }}</strong>
 	</div>
 	<div class="summary-card">
 		<span class="summary-label">Total anunciado</span>
-		<strong class="summary-value">R$ {{ summary.total_anunciado|floatformat:2 }}</strong>
+		<strong class="summary-value">R$ {{ summary.total_anunciado|br_number:2 }}</strong>
 	</div>
 </section>
 
@@ -24,10 +25,10 @@
 		<tr>
 			<th>Veículo</th>
 			<th>Ano</th>
-			<th>Placa</th>
-			<th>KM</th>
-			<th>Preço anunciado</th>
-			<th>Situação</th>
+			<th class="center-cell">Placa</th>
+			<th class="center-cell">KM</th>
+			<th class="center-cell">Preço anunciado</th>
+			<th class="center-cell">Situação</th>
 		</tr>
 	</thead>
 	<tbody>
@@ -39,9 +40,9 @@
             </td>
 			<td class="year-cell">{{ vehicle.ano_modelo }}</td>
 			<td class="plate-cell">{{ vehicle.placa }}</td>
-			<td class="number-cell">{{ vehicle.quilometragem }}</td>
-			<td class="money-cell">
-                {% if vehicle.preco_anunciado %}R$ {{ vehicle.preco_anunciado|floatformat:2 }}{% else %}Não anunciado{% endif %}
+			<td class="number-cell">{{ vehicle.quilometragem|br_number }}</td>
+			<td class="advertised-cell">
+                {% if vehicle.preco_anunciado %}R$ {{ vehicle.preco_anunciado|br_number:2 }}{% else %}Não anunciado{% endif %}
             </td>
 			<td class="status-cell">
                 <span class="badge badge--{{ vehicle.situacao }}">{{ vehicle.get_situacao_display }}</span>

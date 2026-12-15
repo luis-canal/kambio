@@ -11,12 +11,15 @@
 }
 
 body {
+    margin: 0;
     color: #17212b;
     font-family: sans-serif;
     font-size: 8.5pt;
 }
 
 .report {
+    box-sizing: border-box;
+    max-width: 100%;
     width: 100%;
 }
 
@@ -107,6 +110,8 @@ body {
 
 table {
     border-collapse: collapse;
+    box-sizing: border-box;
+    max-width: 100%;
     table-layout: fixed;
     width: 100%;
 }
@@ -114,8 +119,10 @@ table {
 th,
 td {
     border: 1px solid #e2e8f0;
+    box-sizing: border-box;
     overflow-wrap: break-word;
     padding: 5px 4px;
+    min-width: 0;
     vertical-align: middle;
 }
 
@@ -131,16 +138,22 @@ thead {
     display: table-header-group;
 }
 
+.center-cell,
 th:nth-child(2),
 .year-cell,
 .plate-cell,
+.number-cell,
+.advertised-cell,
 .status-cell {
     text-align: center;
 }
 
-.number-cell,
 .money-cell {
     text-align: right;
+}
+
+.entry-amount-cell {
+    text-align: center;
 }
 
 .date-cell {
@@ -168,6 +181,10 @@ th:nth-child(2),
 .vehicle-table th:nth-child(5) { width: 21%; }
 .vehicle-table th:nth-child(6) { width: 18%; }
 
+.vehicle-table {
+    margin: 0;
+}
+
 .vehicle-table--general {
     font-size: 6.5pt;
 }
@@ -181,15 +198,16 @@ th:nth-child(2),
     padding: 4px 2px;
 }
 
-.vehicle-table--general th:nth-child(1) { width: 22%; }
+.vehicle-table--general th:nth-child(1) { width: 23%; }
 .vehicle-table--general th:nth-child(2) { width: 6%; }
-.vehicle-table--general th:nth-child(3) { width: 9%; }
+.vehicle-table--general th:nth-child(3) { width: 8%; }
 .vehicle-table--general th:nth-child(4) { width: 7%; }
-.vehicle-table--general th:nth-child(5) { width: 12%; }
-.vehicle-table--general th:nth-child(6) { width: 11%; }
-.vehicle-table--general th:nth-child(7) { width: 9%; }
-.vehicle-table--general th:nth-child(8) { width: 9%; }
-.vehicle-table--general th:nth-child(9) { width: 15%; }
+.vehicle-table--general th:nth-child(5) { width: 11%; }
+.vehicle-table--general th:nth-child(6) { width: 10%; }
+.vehicle-table--general th:nth-child(7) { width: 8%; }
+.vehicle-table--general th:nth-child(8) { width: 8%; }
+.vehicle-table--general th:nth-child(9) { width: 10%; }
+.vehicle-table--general th:nth-child(10) { width: 9%; }
 
 .badge {
     border-radius: 999px;

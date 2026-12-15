@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.http import QueryDict
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from estoque.models import Marca, Modelo, Veiculo
@@ -14,6 +14,19 @@ from relatorios.services.estoque_service import (
     get_current_inventory_report,
     get_general_inventory_report,
 )
+from relatorios.services.pdf_engine import render_pdf
+from relatorios.templatetags.relatorios_format import br_number
+
+
+class ReportFormattingTests(SimpleTestCase):
+    def test_formats_grouped_brazilian_numbers(self):
+        self.assertEqual(br_number(1234567), "1.234.567")
+        self.assertEqual(br_number(Decimal("1234567.89"), 2), "1.234.567,89")
+
+    def test_pdf_engine_returns_pdf_bytes(self):
+        pdf = render_pdf("<html><body>Teste de PDF</body></html>")
+
+        self.assertTrue(pdf.startswith(b"%PDF"))
 
 
 class RelatorioFilterTests(TestCase):
