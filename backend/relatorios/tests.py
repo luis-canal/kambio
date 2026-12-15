@@ -1,10 +1,15 @@
 from datetime import date
+from decimal import Decimal
 
 from django.http import QueryDict
 from django.test import TestCase
 
 from estoque.models import Marca, Modelo, Veiculo
 from relatorios.filters import EstoqueAtualFilter, EstoqueGeralFilter
+from relatorios.services.estoque_service import (
+    get_current_inventory_report,
+    get_general_inventory_report,
+)
 
 
 class RelatorioFilterTests(TestCase):
@@ -22,7 +27,9 @@ class RelatorioFilterTests(TestCase):
         status=Veiculo.Situacao.DISPONIVEL,
         model_year=2025,
         entry_date=date(2025, 1, 15),
+        entry_amount="90000.00",
         advertised_price="100000.00",
+        sale_amount="98000.00",
         sale_date=None,
     ):
         values = {
@@ -40,13 +47,13 @@ class RelatorioFilterTests(TestCase):
             "cambio": Veiculo.Cambio.AUTOMATICO,
             "quilometragem": 1000,
             "data_entrada": entry_date,
-            "valor_entrada": "90000.00",
+            "valor_entrada": entry_amount,
             "preco_anunciado": advertised_price,
             "situacao": status,
         }
         if sale_date is not None:
             values["data_venda"] = sale_date
-            values["valor_venda"] = "98000.00"
+            values["valor_venda"] = sale_amount
         return Veiculo.objects.create(**values)
 
     def test_current_report_defaults_to_active_statuses(self):
@@ -127,7 +134,11 @@ class RelatorioFilterTests(TestCase):
     def test_general_report_defaults_to_all_statuses(self):
         vehicles = []
         for index, status in enumerate(Veiculo.Situacao.values):
-            sale_date = date(2025, 1, 15) if status == Veiculo.Situacao.VENDIDO else None
+            sale_date = (
+                date(2025, 1, 15)
+                if status == Veiculo.Situacao.VENDIDO
+                else None
+            )
             vehicles.append(
                 self.create_vehicle(
                     f"ABC123{index}", status=status, sale_date=sale_date
@@ -166,3 +177,89 @@ class RelatorioFilterTests(TestCase):
 
         self.assertTrue(report_filter.is_valid())
         self.assertEqual(list(report_filter.qs), [sold_in_range])
+
+    def test_current_report_aggregates_the_filtered_vehicles(self):
+        available = self.create_vehicle(
+            "ABC1234",
+            entry_amount="90000.00",
+            advertised_price="120000.00",
+        )
+        reserved = self.create_vehicle(
+            "ABC1235",
+            status=Veiculo.Situacao.RESERVADO,
+            entry_amount="50000.00",
+            advertised_price=None,
+        )
+        self.create_vehicle(
+            "ABC1236",
+            status=Veiculo.Situacao.VENDIDO,
+            entry_amount="200000.00",
+            advertised_price="250000.00",
+        )
+
+        report = get_current_inventory_report(
+            QueryDict("situacao=disponivel&situacao=reservado")
+        )
+
+        self.assertSetEqual(
+            {vehicle.pk for vehicle in report["vehicles"]},
+            {available.pk, reserved.pk},
+        )
+        self.assertEqual(
+            report["summary"],
+            {
+                "quantidade": 2,
+                "total_entrada": Decimal("140000.00"),
+                "total_anunciado": Decimal("120000.00"),
+            },
+        )
+
+    def test_general_report_totals_only_sales_and_null_values_as_zero(self):
+        self.create_vehicle(
+            "ABC1234",
+            entry_amount="90000.00",
+            advertised_price=None,
+        )
+        sold = self.create_vehicle(
+            "ABC1235",
+            status=Veiculo.Situacao.VENDIDO,
+            entry_amount="50000.00",
+            advertised_price="70000.00",
+            sale_amount="65000.00",
+            sale_date=date(2025, 2, 1),
+        )
+        retired = self.create_vehicle(
+            "ABC1236",
+            status=Veiculo.Situacao.RETIRADO,
+            entry_amount="30000.00",
+            advertised_price="40000.00",
+        )
+        retired.valor_venda = Decimal("99999.00")
+        retired.save(update_fields=("valor_venda",))
+
+        report = get_general_inventory_report()
+
+        self.assertEqual(report["summary"]["quantidade"], 3)
+        self.assertEqual(
+            report["summary"]["total_entrada"], Decimal("170000.00")
+        )
+        self.assertEqual(
+            report["summary"]["total_anunciado"], Decimal("110000.00")
+        )
+        self.assertEqual(
+            report["summary"]["total_venda"], Decimal("65000.00")
+        )
+        self.assertIn(sold, report["vehicles"])
+
+    def test_empty_report_returns_zero_totals(self):
+        report = get_current_inventory_report()
+
+        self.assertEqual(
+            report["summary"],
+            {
+                "quantidade": 0,
+                "total_entrada": Decimal("0.00"),
+                "total_anunciado": Decimal("0.00"),
+            },
+        )
+        self.assertEqual(list(report["vehicles"]), [])
