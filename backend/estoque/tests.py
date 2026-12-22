@@ -1,12 +1,25 @@
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.exceptions import ValidationError
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from auditoria.models import RegistroAuditoria
-from .models import Marca, Modelo, Veiculo
+from estoque.models import (
+    EntradaEstoque,
+    Marca,
+    Modelo,
+    MovimentacaoEstoque,
+    Veiculo,
+)
+from estoque.services import (
+    alterar_situacao_entrada,
+    cancelar_reserva,
+    criar_entrada,
+    reservar_entrada,
+)
 
 
 class StockApiTests(TestCase):
@@ -26,13 +39,25 @@ class StockApiTests(TestCase):
                 "add_veiculo",
                 "change_veiculo",
                 "delete_veiculo",
+                "view_entradaestoque",
+                "add_entradaestoque",
+                "change_entradaestoque",
+                "view_movimentacaoestoque",
             ),
         )
         self.user.user_permissions.add(*permissions)
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def create_vehicle(self, *, brand_name="Honda", plate="ABC1234", **kwargs):
+    def create_vehicle(
+        self,
+        *,
+        brand_name="Honda",
+        plate="ABC1234",
+        status=EntradaEstoque.Situacao.DISPONIVEL,
+        advertised_price="110000.00",
+        **kwargs,
+    ):
         brand, _ = Marca.objects.get_or_create(nome=brand_name)
         model, _ = Modelo.objects.get_or_create(marca=brand, nome="Civic")
         values = {
@@ -49,12 +74,25 @@ class StockApiTests(TestCase):
             "combustivel": Veiculo.Combustivel.FLEX,
             "cambio": Veiculo.Cambio.AUTOMATICO,
             "quilometragem": 1000,
-            "data_entrada": timezone.localdate(),
-            "valor_entrada": "100000.00",
-            "situacao": Veiculo.Situacao.DISPONIVEL,
         }
         values.update(kwargs)
-        return Veiculo.objects.create(**values)
+        vehicle = Veiculo.objects.create(**values)
+        EntradaEstoque.objects.create(
+            veiculo=vehicle,
+            data_entrada=timezone.localdate(),
+            valor_aquisicao="100000.00",
+            preco_anunciado=advertised_price,
+            situacao=status,
+            encerrada=status
+            in (
+                EntradaEstoque.Situacao.VENDIDO,
+                EntradaEstoque.Situacao.RETIRADO,
+            ),
+        )
+        return vehicle
+
+    def current_entry(self, vehicle):
+        return EntradaEstoque.objects.get(veiculo=vehicle, encerrada=False)
 
     def test_lists_use_twenty_item_page_and_problem_details(self):
         for index in range(21):
@@ -103,35 +141,85 @@ class StockApiTests(TestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["placa"], "ABC1234")
 
-    def test_vehicle_price_requires_specific_permission(self):
+    def test_entry_price_requires_specific_permission(self):
         vehicle = self.create_vehicle()
+        entry = self.current_entry(vehicle)
         response = self.client.patch(
-            f"/api/v1/veiculos/{vehicle.pk}/",
+            f"/api/v1/entradas-estoque/{entry.pk}/",
             {"preco_anunciado": "120000.00"},
             format="json",
         )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.data["status"], 403)
         self.assertFalse(
             RegistroAuditoria.objects.filter(
-                entidade="estoque.Veiculo",
-                identificador=str(vehicle.pk),
+                entidade="estoque.EntradaEstoque",
+                identificador=str(entry.pk),
             ).exists()
         )
 
-    def test_vehicle_status_requires_specific_permission(self):
+    def test_api_entry_creation_records_initial_movement(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="CRF")
+        vehicle = Veiculo.objects.create(
+            modelo=model,
+            tipo=Veiculo.Tipo.MOTOCICLETA,
+            ano_fabricacao=2023,
+            ano_modelo=2023,
+        )
+
+        response = self.client.post(
+            "/api/v1/entradas-estoque/",
+            {
+                "veiculo": vehicle.pk,
+                "data_entrada": timezone.localdate().isoformat(),
+                "valor_aquisicao": "50000.00",
+                "origem": "compra",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        entry = EntradaEstoque.objects.get(pk=response.data["id"])
+        movement = MovimentacaoEstoque.objects.get(entrada=entry)
+        self.assertEqual(entry.situacao, EntradaEstoque.Situacao.EM_PREPARACAO)
+        self.assertEqual(
+            movement.situacao_nova, EntradaEstoque.Situacao.EM_PREPARACAO
+        )
+        self.assertEqual(movement.responsavel, self.user)
+
+    def test_status_changes_require_specific_permission(self):
         vehicle = self.create_vehicle()
-        response = self.client.patch(
-            f"/api/v1/veiculos/{vehicle.pk}/",
+        entry = self.current_entry(vehicle)
+        response = self.client.post(
+            f"/api/v1/entradas-estoque/{entry.pk}/situacao/",
             {"situacao": "reservado"},
             format="json",
         )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(vehicle.situacao, Veiculo.Situacao.DISPONIVEL)
+        entry.refresh_from_db()
+        self.assertEqual(entry.situacao, EntradaEstoque.Situacao.DISPONIVEL)
 
-    def test_vehicle_sensitive_fields_follow_permissions_in_admin(self):
-        model_admin = admin.site._registry[Veiculo]
-        request = RequestFactory().get("/admin/estoque/veiculo/")
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="estoque",
+                codename="change_stock_entry_status",
+            )
+        )
+        self.client.force_authenticate(
+            get_user_model().objects.get(pk=self.user.pk)
+        )
+        allowed = self.client.post(
+            f"/api/v1/entradas-estoque/{entry.pk}/situacao/",
+            {"situacao": "reservado"},
+            format="json",
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+        entry.refresh_from_db()
+        self.assertEqual(entry.situacao, EntradaEstoque.Situacao.RESERVADO)
+
+    def test_sensitive_entry_fields_are_read_only_in_admin(self):
+        model_admin = admin.site._registry[EntradaEstoque]
+        request = RequestFactory().get("/admin/estoque/entradaestoque/")
         request.user = self.user
 
         readonly = model_admin.get_readonly_fields(request)
@@ -141,16 +229,12 @@ class StockApiTests(TestCase):
         self.user.user_permissions.add(
             Permission.objects.get(
                 content_type__app_label="estoque",
-                codename="change_vehicle_status",
-            ),
-            Permission.objects.get(
-                content_type__app_label="estoque",
-                codename="change_vehicle_price",
-            ),
+                codename="change_stock_entry_price",
+            )
         )
         request.user = get_user_model().objects.get(pk=self.user.pk)
         readonly = model_admin.get_readonly_fields(request)
-        self.assertNotIn("situacao", readonly)
+        self.assertIn("situacao", readonly)
         self.assertNotIn("preco_anunciado", readonly)
 
     def test_vehicle_creation_is_audited(self):
@@ -159,6 +243,7 @@ class StockApiTests(TestCase):
         response = self.client.post(
             "/api/v1/veiculos/",
             {
+                "tipo": "automovel",
                 "placa": "ABC1234",
                 "modelo": model.pk,
                 "versao": "Touring",
@@ -170,12 +255,11 @@ class StockApiTests(TestCase):
                 "combustivel": "flex",
                 "cambio": "automatico",
                 "quilometragem": 1000,
-                "data_entrada": "2026-12-14",
-                "valor_entrada": "100000.00",
             },
             format="json",
         )
         self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data["codigo_interno"])
         entry = RegistroAuditoria.objects.get(
             entidade="estoque.Veiculo",
             identificador=str(response.data["id"]),
@@ -183,6 +267,131 @@ class StockApiTests(TestCase):
         )
         self.assertEqual(entry.responsavel, self.user)
         self.assertNotIn("password", str(entry.alteracoes))
+
+    def test_undocumented_vehicle_can_be_created_with_normalized_identifiers(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="CRF")
+        payload = {
+            "tipo": "motocicleta",
+            "modelo": model.pk,
+            "chassi": None,
+            "renavam": "",
+            "ano_fabricacao": None,
+            "ano_modelo": None,
+        }
+        response = self.client.post(
+            "/api/v1/veiculos/",
+            {**payload, "placa": " abc 1234 "},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["placa"], "ABC1234")
+        self.assertIsNone(response.data["chassi"])
+        self.assertIsNone(response.data["renavam"])
+        without_identifiers = self.client.post(
+            "/api/v1/veiculos/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(without_identifiers.status_code, 201)
+
+    def test_present_identifier_remains_unique_after_normalization(self):
+        self.create_vehicle()
+        brand = Marca.objects.get(nome="Honda")
+        model = Modelo.objects.get(marca=brand, nome="Civic")
+
+        response = self.client.post(
+            "/api/v1/veiculos/",
+            {
+                "placa": " abc 1234 ",
+                "modelo": model.pk,
+                "chassi": None,
+                "renavam": None,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("placa", response.data["errors"])
+
+    def test_invalid_identifier_and_inconsistent_year_are_rejected(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="Civic")
+        response = self.client.post(
+            "/api/v1/veiculos/",
+            {
+                "placa": "INVALIDA",
+                "modelo": model.pk,
+                "ano_fabricacao": 2025,
+                "ano_modelo": 2024,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("placa", response.data["errors"])
+        self.assertIn("ano_modelo", response.data["errors"])
+
+    def test_status_transitions_are_recorded_and_terminal(self):
+        vehicle = self.create_vehicle()
+        entry = self.current_entry(vehicle)
+
+        reservar_entrada(entry.pk, responsavel=self.user)
+        cancelar_reserva(entry.pk, responsavel=self.user)
+        closed = alterar_situacao_entrada(
+            entry.pk,
+            EntradaEstoque.Situacao.VENDIDO,
+            responsavel=self.user,
+            motivo="Venda concluída",
+        )
+
+        self.assertTrue(closed.encerrada)
+        self.assertEqual(closed.situacao, EntradaEstoque.Situacao.VENDIDO)
+        self.assertEqual(
+            list(
+                closed.movimentacoes.values_list(
+                    "situacao_anterior", "situacao_nova", "responsavel_id"
+                ).order_by("pk")
+            ),
+            [
+                ("disponivel", "reservado", self.user.pk),
+                ("reservado", "disponivel", self.user.pk),
+                ("disponivel", "vendido", self.user.pk),
+            ],
+        )
+        with self.assertRaises(ValidationError):
+            alterar_situacao_entrada(
+                entry.pk, EntradaEstoque.Situacao.DISPONIVEL
+            )
+
+    def test_return_creates_a_new_entry_without_overwriting_history(self):
+        vehicle = self.create_vehicle()
+        first_entry = self.current_entry(vehicle)
+        alterar_situacao_entrada(
+            first_entry.pk, EntradaEstoque.Situacao.VENDIDO
+        )
+
+        second_entry = criar_entrada(
+            veiculo=vehicle,
+            data_entrada=timezone.localdate(),
+            valor_aquisicao="105000.00",
+            origem=EntradaEstoque.Origem.DEVOLUCAO,
+        )
+
+        self.assertEqual(
+            EntradaEstoque.objects.filter(veiculo=vehicle).count(), 2
+        )
+        first_entry.refresh_from_db()
+        self.assertTrue(first_entry.encerrada)
+        self.assertEqual(first_entry.situacao, EntradaEstoque.Situacao.VENDIDO)
+        self.assertFalse(second_entry.encerrada)
+        self.assertEqual(
+            second_entry.origem, EntradaEstoque.Origem.DEVOLUCAO
+        )
+        self.assertEqual(
+            MovimentacaoEstoque.objects.filter(entrada=second_entry).count(),
+            1,
+        )
 
     def test_successful_update_is_audited(self):
         vehicle = self.create_vehicle()

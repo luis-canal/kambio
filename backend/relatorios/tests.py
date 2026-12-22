@@ -8,7 +8,7 @@ from django.http import QueryDict
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from estoque.models import Marca, Modelo, Veiculo
+from estoque.models import EntradaEstoque, Marca, Modelo, Veiculo
 from relatorios.filters import EstoqueAtualFilter, EstoqueGeralFilter
 from relatorios.services.estoque_service import (
     get_current_inventory_report,
@@ -42,7 +42,7 @@ class RelatorioFilterTests(TestCase):
         plate,
         *,
         model=None,
-        status=Veiculo.Situacao.DISPONIVEL,
+        status=EntradaEstoque.Situacao.DISPONIVEL,
         model_year=2025,
         entry_date=date(2025, 1, 15),
         entry_amount="90000.00",
@@ -62,16 +62,25 @@ class RelatorioFilterTests(TestCase):
             "combustivel": Veiculo.Combustivel.FLEX,
             "cambio": Veiculo.Cambio.AUTOMATICO,
             "quilometragem": 1000,
-            "data_entrada": entry_date,
-            "valor_entrada": entry_amount,
-            "preco_anunciado": advertised_price,
-            "situacao": status,
         }
         if sale_date is not None:
             values["data_venda"] = sale_date
             values["valor_venda"] = sale_amount
         self.vehicle_index += 1
-        return Veiculo.objects.create(**values)
+        vehicle = Veiculo.objects.create(**values)
+        return EntradaEstoque.objects.create(
+            veiculo=vehicle,
+            data_entrada=entry_date,
+            valor_aquisicao=entry_amount,
+            preco_anunciado=advertised_price,
+            situacao=status,
+            encerrada=status
+            in (
+                EntradaEstoque.Situacao.VENDIDO,
+                EntradaEstoque.Situacao.RETIRADO,
+            ),
+            data_saida=sale_date,
+        )
 
     def authenticate_with_inventory_permission(self):
         user = get_user_model().objects.create_user(
@@ -88,17 +97,17 @@ class RelatorioFilterTests(TestCase):
 
     def test_current_report_defaults_to_active_statuses(self):
         active_statuses = (
-            Veiculo.Situacao.EM_PREPARACAO,
-            Veiculo.Situacao.DISPONIVEL,
-            Veiculo.Situacao.RESERVADO,
+            EntradaEstoque.Situacao.EM_PREPARACAO,
+            EntradaEstoque.Situacao.DISPONIVEL,
+            EntradaEstoque.Situacao.RESERVADO,
         )
         for index, status in enumerate(active_statuses):
             self.create_vehicle(f"ABC123{index}", status=status)
-        self.create_vehicle("XYZ1234", status=Veiculo.Situacao.VENDIDO)
-        self.create_vehicle("DEF1235", status=Veiculo.Situacao.RETIRADO)
+        self.create_vehicle("XYZ1234", status=EntradaEstoque.Situacao.VENDIDO)
+        self.create_vehicle("DEF1235", status=EntradaEstoque.Situacao.RETIRADO)
 
         report_filter = EstoqueAtualFilter(
-            data=QueryDict(""), queryset=Veiculo.objects.all()
+            data=QueryDict(""), queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -107,15 +116,17 @@ class RelatorioFilterTests(TestCase):
     def test_status_filter_accepts_multiple_values(self):
         available = self.create_vehicle("ABC1234")
         reserved = self.create_vehicle(
-            "ABC1235", status=Veiculo.Situacao.RESERVADO
+            "ABC1235", status=EntradaEstoque.Situacao.RESERVADO
         )
-        self.create_vehicle("ABC1236", status=Veiculo.Situacao.EM_PREPARACAO)
+        self.create_vehicle(
+            "ABC1236", status=EntradaEstoque.Situacao.EM_PREPARACAO
+        )
         params = QueryDict(
             "situacao=disponivel&situacao=reservado"
         )
 
         report_filter = EstoqueAtualFilter(
-            data=params, queryset=Veiculo.objects.all()
+            data=params, queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -146,7 +157,7 @@ class RelatorioFilterTests(TestCase):
         )
 
         report_filter = EstoqueAtualFilter(
-            data=params, queryset=Veiculo.objects.all()
+            data=params, queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -157,7 +168,7 @@ class RelatorioFilterTests(TestCase):
         self.create_vehicle("XYZ1234", model=self.corolla)
 
         report_filter = EstoqueAtualFilter(
-            data=QueryDict("busca=civi"), queryset=Veiculo.objects.all()
+            data=QueryDict("busca=civi"), queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -165,10 +176,10 @@ class RelatorioFilterTests(TestCase):
 
     def test_general_report_defaults_to_all_statuses(self):
         vehicles = []
-        for index, status in enumerate(Veiculo.Situacao.values):
+        for index, status in enumerate(EntradaEstoque.Situacao.values):
             sale_date = (
                 date(2025, 1, 15)
-                if status == Veiculo.Situacao.VENDIDO
+                if status == EntradaEstoque.Situacao.VENDIDO
                 else None
             )
             vehicles.append(
@@ -178,7 +189,7 @@ class RelatorioFilterTests(TestCase):
             )
 
         report_filter = EstoqueGeralFilter(
-            data=QueryDict(""), queryset=Veiculo.objects.all()
+            data=QueryDict(""), queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -190,23 +201,23 @@ class RelatorioFilterTests(TestCase):
     def test_general_report_accepts_all_statuses_and_sale_date_range(self):
         sold_in_range = self.create_vehicle(
             "ABC1234",
-            status=Veiculo.Situacao.VENDIDO,
+            status=EntradaEstoque.Situacao.VENDIDO,
             sale_date=date(2025, 3, 10),
         )
         self.create_vehicle(
             "ABC1235",
-            status=Veiculo.Situacao.VENDIDO,
+            status=EntradaEstoque.Situacao.VENDIDO,
             sale_date=date(2025, 8, 10),
         )
         self.create_vehicle(
-            "ABC1236", status=Veiculo.Situacao.RETIRADO
+            "ABC1236", status=EntradaEstoque.Situacao.RETIRADO
         )
         params = QueryDict(
             "data_saida_de=2025-03-01&data_saida_ate=2025-03-31"
         )
 
         report_filter = EstoqueGeralFilter(
-            data=params, queryset=Veiculo.objects.all()
+            data=params, queryset=EntradaEstoque.objects.all()
         )
 
         self.assertTrue(report_filter.is_valid())
@@ -220,13 +231,13 @@ class RelatorioFilterTests(TestCase):
         )
         reserved = self.create_vehicle(
             "ABC1235",
-            status=Veiculo.Situacao.RESERVADO,
+            status=EntradaEstoque.Situacao.RESERVADO,
             entry_amount="50000.00",
             advertised_price=None,
         )
         self.create_vehicle(
             "ABC1236",
-            status=Veiculo.Situacao.VENDIDO,
+            status=EntradaEstoque.Situacao.VENDIDO,
             entry_amount="200000.00",
             advertised_price="250000.00",
         )
@@ -256,7 +267,7 @@ class RelatorioFilterTests(TestCase):
         )
         sold = self.create_vehicle(
             "ABC1235",
-            status=Veiculo.Situacao.VENDIDO,
+            status=EntradaEstoque.Situacao.VENDIDO,
             entry_amount="50000.00",
             advertised_price="70000.00",
             sale_amount="65000.00",
@@ -264,12 +275,12 @@ class RelatorioFilterTests(TestCase):
         )
         retired = self.create_vehicle(
             "ABC1236",
-            status=Veiculo.Situacao.RETIRADO,
+            status=EntradaEstoque.Situacao.RETIRADO,
             entry_amount="30000.00",
             advertised_price="40000.00",
         )
-        retired.valor_venda = Decimal("99999.00")
-        retired.save(update_fields=("valor_venda",))
+        retired.veiculo.valor_venda = Decimal("99999.00")
+        retired.veiculo.save(update_fields=("valor_venda",))
 
         report = get_general_inventory_report()
 
@@ -323,7 +334,7 @@ class RelatorioFilterTests(TestCase):
         self.authenticate_with_inventory_permission()
         self.create_vehicle(
             "ABC1234",
-            status=Veiculo.Situacao.VENDIDO,
+            status=EntradaEstoque.Situacao.VENDIDO,
             sale_date=date(2025, 2, 1),
         )
 

@@ -4,7 +4,7 @@ from django.http import HttpResponse, HttpResponseBadRequest
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from estoque.models import Veiculo
+from estoque.models import EntradaEstoque
 from .services.estoque_service import (
     get_current_inventory_report,
     get_general_inventory_report,
@@ -35,7 +35,7 @@ def _format_range(label, start, end, formatter=str):
 
 def _get_filter_summary(filterset):
     cleaned = filterset.form.cleaned_data
-    labels = dict(Veiculo.Situacao.choices)
+    labels = dict(EntradaEstoque.Situacao.choices)
     selected_statuses = cleaned.get("situacao") or filterset.situacoes_permitidas
     summary = [
         "Situação: " + " | ".join(labels[status] for status in selected_statuses)

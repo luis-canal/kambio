@@ -33,6 +33,9 @@ def ensure_default_groups(sender, apps, using, **kwargs):
             "view_veiculo",
             "add_veiculo",
             "change_veiculo",
+            "view_entradaestoque",
+            "add_entradaestoque",
+            "view_movimentacaoestoque",
             "view_inventory_analytics",
         ),
     )

@@ -35,12 +35,12 @@
 		{% for vehicle in vehicles %}
 		<tr>
 			<td class="vehicle-cell">
-                <span>{{ vehicle.modelo.marca.nome }} {{ vehicle.modelo.nome }}</span>
-                {% if vehicle.versao %}<small>{{ vehicle.versao }}</small>{% endif %}
+                <span>{{ vehicle.veiculo.modelo.marca.nome }} {{ vehicle.veiculo.modelo.nome }}</span>
+                {% if vehicle.veiculo.versao %}<small>{{ vehicle.veiculo.versao }}</small>{% endif %}
             </td>
-			<td class="year-cell">{{ vehicle.ano_modelo }}</td>
-			<td class="plate-cell">{{ vehicle.placa }}</td>
-			<td class="number-cell">{{ vehicle.quilometragem|br_number }}</td>
+			<td class="year-cell">{{ vehicle.veiculo.ano_modelo|br_number }}</td>
+			<td class="plate-cell">{{ vehicle.veiculo.placa|default:vehicle.veiculo.codigo_interno }}</td>
+			<td class="number-cell">{{ vehicle.veiculo.quilometragem|br_number }}</td>
 			<td class="advertised-cell">
                 {% if vehicle.preco_anunciado %}R$ {{ vehicle.preco_anunciado|br_number:2 }}{% else %}Não anunciado{% endif %}
             </td>

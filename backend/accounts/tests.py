@@ -35,7 +35,7 @@ class SessionAuthenticationTests(TestCase):
         )
         self.assertTrue(
             admin_group.permissions.filter(
-                codename="change_vehicle_status"
+                codename="change_stock_entry_status"
             ).exists()
         )
         self.assertTrue(
@@ -43,7 +43,7 @@ class SessionAuthenticationTests(TestCase):
         )
         self.assertFalse(
             employee_group.permissions.filter(
-                codename="change_vehicle_status"
+                codename="change_stock_entry_status"
             ).exists()
         )
 
