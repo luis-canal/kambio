@@ -259,6 +259,32 @@ class StockApiTests(TestCase):
             ),
             [1000, 1100],
         )
+        form_class = vehicle_admin.get_form(request, vehicle)
+        form = form_class(
+            data={
+                "tipo": vehicle.tipo,
+                "placa": vehicle.placa,
+                "modelo": model.pk,
+                "versao": vehicle.versao,
+                "chassi": vehicle.chassi,
+                "renavam": vehicle.renavam,
+                "ano_fabricacao": vehicle.ano_fabricacao,
+                "ano_modelo": vehicle.ano_modelo,
+                "cor": vehicle.cor,
+                "combustivel": vehicle.combustivel,
+                "cambio": vehicle.cambio,
+                "quilometragem": 1050,
+                "observacoes": vehicle.observacoes,
+            },
+            instance=vehicle,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("quilometragem", form.errors)
+        self.assertIn(
+            "A quilometragem não pode ser menor que a medição anterior.",
+            form.errors["quilometragem"][0],
+        )
+
         vehicle.quilometragem = 1050
         with self.assertRaises(ValidationError):
             vehicle_admin.save_model(request, vehicle, form=None, change=True)

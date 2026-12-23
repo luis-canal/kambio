@@ -229,6 +229,20 @@ class Veiculo(models.Model):
             if existentes.exists():
                 erros[campo] = f"{rotulo} já está cadastrado."
 
+        if self.pk:
+            quilometragem_anterior = (
+                Veiculo.objects.filter(pk=self.pk)
+                .values_list("quilometragem", flat=True)
+                .first()
+            )
+            if quilometragem_anterior is not None and (
+                self.quilometragem is None
+                or self.quilometragem < quilometragem_anterior
+            ):
+                erros["quilometragem"] = (
+                    "A quilometragem não pode ser menor que a medição anterior."
+                )
+
         ano_atual = timezone.localdate().year
         for campo in ("ano_fabricacao", "ano_modelo"):
             ano = getattr(self, campo)

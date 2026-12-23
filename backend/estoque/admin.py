@@ -1,5 +1,4 @@
 from django.contrib import admin
-from django.core.exceptions import ValidationError
 
 from auditoria.admin import AuditedModelAdminMixin
 from .models import (
@@ -125,14 +124,6 @@ class VeiculoAdmin(AuditedModelAdminMixin, admin.ModelAdmin):
         anterior = None
         if change:
             anterior = Veiculo.objects.get(pk=obj.pk).quilometragem
-            if (
-                anterior is not None
-                and obj.quilometragem is not None
-                and obj.quilometragem < anterior
-            ):
-                raise ValidationError(
-                    "A quilometragem não pode ser menor que a medição anterior."
-                )
         super().save_model(request, obj, form, change)
         if obj.quilometragem is not None and (
             not change or anterior != obj.quilometragem
