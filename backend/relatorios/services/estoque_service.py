@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.db.models import Count, DecimalField, F, Q, Sum, Value
+from django.db.models import Count, DecimalField, Sum, Value
 from django.db.models.functions import Coalesce
 
 from estoque.models import EntradaEstoque
@@ -12,14 +12,9 @@ from relatorios.filters import EstoqueAtualFilter, EstoqueGeralFilter
 MONEY_OUTPUT = DecimalField(max_digits=14, decimal_places=2)
 
 
-def _sum_or_zero(field_name, *, condition=None):
-	total = (
-		Sum(field_name, filter=condition)
-		if condition is not None
-		else Sum(field_name)
-	)
+def _sum_or_zero(field_name):
 	return Coalesce(
-		total,
+		Sum(field_name),
 		Value(Decimal("0.00"), output_field=MONEY_OUTPUT),
 		output_field=MONEY_OUTPUT,
 	)
@@ -45,15 +40,9 @@ def _build_report_data(filter_class, params, *, include_sales):
 		"total_entrada": _sum_or_zero("valor_aquisicao"),
 		"total_anunciado": _sum_or_zero("preco_anunciado"),
 	}
-	if include_sales:
-		aggregate_expressions["total_venda"] = _sum_or_zero(
-			"veiculo__valor_venda",
-			condition=Q(
-				situacao=EntradaEstoque.Situacao.VENDIDO,
-				veiculo__data_venda=F("data_saida"),
-			),
-		)
 	totals = filtered_entries.aggregate(**aggregate_expressions)
+	if include_sales:
+		totals["total_venda"] = Decimal("0.00")
 
 	return {
 		"filterset": filters,

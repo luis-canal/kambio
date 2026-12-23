@@ -11,7 +11,7 @@
 		<strong class="summary-value">{{ summary.quantidade|br_number }}</strong>
 	</div>
 	<div class="summary-card">
-		<span class="summary-label">Total investido</span>
+		<span class="summary-label">Total de aquisição legado</span>
 		<strong class="summary-value">R$ {{ summary.total_entrada|br_number:2 }}</strong>
 	</div>
 	<div class="summary-card">
@@ -20,7 +20,7 @@
 	</div>
 	<div class="summary-card">
 		<span class="summary-label">Total vendido</span>
-		<strong class="summary-value">R$ {{ summary.total_venda|br_number:2 }}</strong>
+		<strong class="summary-value">Em integração</strong>
 	</div>
 </section>
 
@@ -59,9 +59,11 @@
 			<td class="date-cell">
                 {% if vehicle.situacao == "vendido" %}{{ vehicle.data_saida|date:"d/m/Y" }}{% else %}-{% endif %}
             </td>
-			<td class="entry-amount-cell">R$ {{ vehicle.valor_aquisicao|br_number:2 }}</td>
+			<td class="entry-amount-cell">
+                {% if vehicle.valor_aquisicao %}R$ {{ vehicle.valor_aquisicao|br_number:2 }}{% else %}-{% endif %}
+            </td>
 			<td class="money-cell">
-                {% if vehicle.situacao == "vendido" %}R$ {{ vehicle.veiculo.valor_venda|br_number:2 }}{% else %}-{% endif %}
+                {% if vehicle.situacao == "vendido" %}Em integração{% else %}-{% endif %}
             </td>
 		</tr>
 		{% empty %}

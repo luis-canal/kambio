@@ -47,7 +47,6 @@ class RelatorioFilterTests(TestCase):
         entry_date=date(2025, 1, 15),
         entry_amount="90000.00",
         advertised_price="100000.00",
-        sale_amount="98000.00",
         sale_date=None,
     ):
         values = {
@@ -63,9 +62,6 @@ class RelatorioFilterTests(TestCase):
             "cambio": Veiculo.Cambio.AUTOMATICO,
             "quilometragem": 1000,
         }
-        if sale_date is not None:
-            values["data_venda"] = sale_date
-            values["valor_venda"] = sale_amount
         self.vehicle_index += 1
         vehicle = Veiculo.objects.create(**values)
         return EntradaEstoque.objects.create(
@@ -270,17 +266,14 @@ class RelatorioFilterTests(TestCase):
             status=EntradaEstoque.Situacao.VENDIDO,
             entry_amount="50000.00",
             advertised_price="70000.00",
-            sale_amount="65000.00",
             sale_date=date(2025, 2, 1),
         )
-        retired = self.create_vehicle(
+        self.create_vehicle(
             "ABC1236",
             status=EntradaEstoque.Situacao.RETIRADO,
             entry_amount="30000.00",
             advertised_price="40000.00",
         )
-        retired.veiculo.valor_venda = Decimal("99999.00")
-        retired.veiculo.save(update_fields=("valor_venda",))
 
         report = get_general_inventory_report()
 
@@ -292,7 +285,7 @@ class RelatorioFilterTests(TestCase):
             report["summary"]["total_anunciado"], Decimal("110000.00")
         )
         self.assertEqual(
-            report["summary"]["total_venda"], Decimal("65000.00")
+            report["summary"]["total_venda"], Decimal("0.00")
         )
         self.assertIn(sold, report["vehicles"])
 

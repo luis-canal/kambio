@@ -95,13 +95,13 @@ Permissões granulares de veículo:
 | `estoque.view_veiculo` | Consultar veículos |
 | `estoque.add_veiculo` | Cadastrar veículos |
 | `estoque.change_veiculo` | Editar campos operacionais |
-| `estoque.delete_veiculo` | Excluir veículos |
-| `estoque.change_vehicle_status` | Enviar `situacao` ao criar ou alterar veículo |
-| `estoque.change_vehicle_price` | Enviar `preco_anunciado` ao criar ou alterar veículo |
+| `estoque.delete_veiculo` + `estoque.delete_vehicle_without_operations` | Excluir veículo sem entradas de estoque ou outras operações vinculadas |
+| `estoque.change_stock_entry_status` | Alterar situação da entrada de estoque, incluindo marcar como vendido ou retirado |
+| `estoque.change_stock_entry_price` | Alterar `preco_anunciado` da entrada de estoque |
 | `estoque.delete_vehicle_photo` | Permissão reservada para o módulo de fotos |
 | `estoque.view_inventory_analytics` | Acessar relatórios PDF de estoque |
 
-As permissões padrão `add_*`, `view_*`, `change_*` e `delete_*` também são aplicadas a marcas e modelos. Grupos e permissões podem ser administrados no Django Admin. Os grupos `ADMINISTRADOR` e `FUNCIONÁRIO` recebem `estoque.view_inventory_analytics` por padrão.
+Marcas e modelos não podem ser excluídos fisicamente; use `ativo=false` para desativá-los. Veículos com entradas de estoque não podem ser excluídos mesmo que o usuário tenha as permissões de exclusão. Grupos e permissões podem ser administrados no Django Admin. Os grupos `ADMINISTRADOR` e `FUNCIONÁRIO` recebem `estoque.view_inventory_analytics` por padrão.
 
 ## Relatórios PDF de estoque
 
@@ -121,9 +121,9 @@ Os parâmetros abaixo podem ser combinados nos dois relatórios:
 | `ano_min`, `ano_max` | inteiro | Limites inclusivos de `ano_modelo`. |
 | `data_entrada_de`, `data_entrada_ate` | `YYYY-MM-DD` | Limites inclusivos de data de entrada. |
 | `preco_min`, `preco_max` | decimal | Limites inclusivos de preço anunciado. |
-| `data_saida_de`, `data_saida_ate` | `YYYY-MM-DD` | Apenas no relatório geral; filtra `data_venda` pelos limites inclusivos. |
+| `data_saida_de`, `data_saida_ate` | `YYYY-MM-DD` | Apenas no relatório geral; filtra a data operacional de saída da entrada pelos limites inclusivos. |
 
-O estoque atual aceita `em_preparacao`, `disponivel` e `reservado`. O geral aceita também `vendido` e `retirado`. O período de saída usa `data_venda`; por isso, veículos retirados sem data de venda não correspondem a esse filtro. Parâmetros inválidos retornam `400 Bad Request`; uma sessão sem permissão recebe `403 Forbidden`.
+O estoque atual aceita `em_preparacao`, `disponivel` e `reservado`. O geral aceita também `vendido` e `retirado`. O período de saída usa `EntradaEstoque.data_saida`. O relatório geral mantém os campos de total vendido, atualmente zerados até a integração com o módulo de vendas. Parâmetros inválidos retornam `400 Bad Request`; uma sessão sem permissão recebe `403 Forbidden`.
 
 Exemplo de relatório atual com dois status e outros filtros:
 
@@ -141,13 +141,15 @@ Para geração do PDF, o backend depende do pacote Python `WeasyPrint` e das bib
 
 ## Recursos de estoque
 
-As três rotas oferecem `GET` de coleção e detalhe, `POST` na coleção, `PUT`/`PATCH` no detalhe e `DELETE` no detalhe.
+As rotas de marcas, modelos e veículos oferecem `GET` de coleção e detalhe, `POST` na coleção e `PUT`/`PATCH` no detalhe. Exclusão física de marca/modelo não é permitida. `DELETE` de veículo exige as permissões descritas acima e não é permitido se houver qualquer entrada de estoque vinculada.
 
 | Recurso | Coleção | Detalhe |
 |---|---|---|
 | Marcas | `/api/v1/marcas/` | `/api/v1/marcas/{id}/` |
 | Modelos | `/api/v1/modelos/` | `/api/v1/modelos/{id}/` |
 | Veículos | `/api/v1/veiculos/` | `/api/v1/veiculos/{id}/` |
+| Entradas de estoque | `/api/v1/entradas-estoque/` | `/api/v1/entradas-estoque/{id}/` |
+| Histórico de quilometragem | — | `/api/v1/veiculos/{id}/quilometragem/` |
 
 Exemplo de criação de marca:
 
@@ -176,6 +178,7 @@ Resposta `201 Created`:
 |---|---|---|---|
 | `id` | inteiro | Somente leitura | Gerado pelo banco |
 | `nome` | texto | Sim | Até 50 caracteres; único sem diferenciar maiúsculas/minúsculas |
+| `ativo` | booleano | Não | Padrão `true`; desativar em vez de excluir |
 
 ### Modelo
 
@@ -184,36 +187,50 @@ Resposta `201 Created`:
 | `id` | inteiro | Somente leitura | Gerado pelo banco |
 | `marca` | inteiro | Sim | ID de uma marca existente |
 | `nome` | texto | Sim | Até 80 caracteres; único dentro da mesma marca |
+| `ativo` | booleano | Não | Padrão `true`; modelos inativos não podem ser usados em novos cadastros |
 
 ### Veículo
 
 | Campo | Tipo | Obrigatório | Regras |
 |---|---|---|---|
 | `id` | inteiro | Somente leitura | Gerado pelo banco |
-| `placa` | texto | Sim | Formato `ABC1234` ou `ABC1D23`; única |
-| `modelo` | inteiro | Sim | ID de um modelo existente |
+| `codigo_interno` | UUID | Somente leitura | Gerado na criação |
+| `tipo` | enum | Não | Padrão `automovel` |
+| `placa` | texto ou nulo | Não | Formato `ABC1234` ou `ABC1D23`; única quando preenchida |
+| `modelo` | inteiro | Sim | ID de modelo ativo de marca ativa |
 | `versao` | texto | Não | Até 100 caracteres |
-| `chassi` | texto | Sim | 17 caracteres; único; sem I, O ou Q |
-| `renavam` | texto | Sim | 11 dígitos; único |
-| `ano_fabricacao` | inteiro | Sim | Mínimo de 1900 |
-| `ano_modelo` | inteiro | Sim | Mínimo de 1900 |
-| `cor` | enum | Sim | Ver valores permitidos |
-| `combustivel` | enum | Sim | Ver valores permitidos |
-| `cambio` | enum | Sim | `manual` ou `automatico` |
-| `quilometragem` | inteiro | Sim | Valor não negativo |
+| `chassi` | texto ou nulo | Não | Até 30 caracteres; único; VIN de 17 caracteres não pode conter I, O ou Q |
+| `renavam` | texto ou nulo | Não | 11 dígitos; único |
+| `ano_fabricacao` | inteiro ou nulo | Não | Mínimo de 1900 |
+| `ano_modelo` | inteiro ou nulo | Não | Mínimo de 1900 e não anterior ao ano de fabricação |
+| `cor` | enum | Não | Ver valores permitidos |
+| `combustivel` | enum | Não | Ver valores permitidos |
+| `cambio` | enum | Não | `manual` ou `automatico` |
+| `quilometragem` | inteiro ou nulo | Não | Valor não negativo; leitura inicial no cadastro. Atualizações são feitas pela ação específica e não podem diminuir |
 | `observacoes` | texto | Não | Texto livre |
-| `data_entrada` | data | Sim | Formato `YYYY-MM-DD` |
-| `valor_entrada` | decimal | Sim | Maior que zero |
-| `preco_anunciado` | decimal | Não | Maior que zero; exige `change_vehicle_price` quando enviado |
-| `data_venda` | data | Condicional | Obrigatória se `situacao` for `vendido` |
-| `valor_venda` | decimal | Condicional | Obrigatório se `situacao` for `vendido` |
-| `situacao` | enum | Não | Padrão `em_preparacao`; exige `change_vehicle_status` quando enviado |
 | `criado_em` | datetime | Somente leitura | Gerado na criação |
 | `atualizado_em` | datetime | Somente leitura | Atualizado a cada alteração |
 
+`data_entrada`, `preco_anunciado` e `situacao` pertencem à entrada de estoque, não ao veículo. O estoque registra apenas a situação comercial; data e valor de venda serão responsabilidade do futuro módulo de vendas. O custo de aquisição histórico continua disponível como somente leitura até a migração para Financeiro; novas entradas não aceitam custo pelo Estoque.
+
+### Entrada de estoque
+
+| Campo | Tipo | Obrigatório | Regras |
+|---|---|---|---|
+| `veiculo` | inteiro | Sim | Veículo com marca e modelo ativos; imutável após a criação |
+| `data_entrada` | data | Sim | Formato `YYYY-MM-DD`; imutável após a criação |
+| `valor_aquisicao` | decimal ou nulo | Somente leitura | Dado legado até sua migração para Financeiro; não pode ser enviado na API |
+| `origem` | enum | Não | `compra`, `consignacao`, `troca`, `devolucao` ou `outra`; imutável após a criação |
+| `observacoes` | texto | Não | Texto livre |
+| `situacao` | enum | Somente leitura | Alterar pela ação `/situacao/`, com `estoque.change_stock_entry_status` e transições válidas |
+| `preco_anunciado` | decimal ou nulo | Não | Maior que zero; alteração exige `estoque.change_stock_entry_price` |
+| `encerrada`, `data_saida` | booleano/data ou nulo | Somente leitura | Definidos pelo ciclo de situação |
+
+Para registrar uma quilometragem após o cadastro, envie `POST /api/v1/veiculos/{id}/quilometragem/` com `{"quilometragem": 12345, "motivo": "Revisão"}`. A mesma rota aceita `GET` e retorna as medições com data/hora e responsável. O valor corrente também é atualizado em `Veiculo.quilometragem`. A permissão de escrita é `estoque.change_veiculo`.
+
 ### Valores permitidos
 
-- Situação: `em_preparacao`, `disponivel`, `reservado`, `vendido`, `retirado`.
+- Situação da entrada: `em_preparacao`, `disponivel`, `reservado`, `vendido`, `retirado`.
 - Cor: `amarela`, `azul`, `bege`, `branca`, `cinza`, `dourada`, `grena`, `laranja`, `marrom`, `prata`, `preta`, `rosa`, `roxa`, `verde`, `vermelha`, `fantasia`.
 - Combustível: `gasolina`, `diesel`, `eletrico`, `hibrido`, `flex`, `etanol`.
 - Câmbio: `manual`, `automatico`.

@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
@@ -13,6 +13,7 @@ from django.utils import timezone
 
 class Marca(models.Model):
     nome = models.CharField(max_length=50)
+    ativo = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["nome"]
@@ -33,6 +34,7 @@ class Modelo(models.Model):
         Marca, on_delete=models.PROTECT, related_name="modelos"
     )
     nome = models.CharField(max_length=80)
+    ativo = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["marca__nome", "nome"]
@@ -127,17 +129,6 @@ class Veiculo(models.Model):
     quilometragem = models.PositiveIntegerField(null=True, blank=True)
     observacoes = models.TextField("observações", blank=True)
 
-    # Transitional sale facts stay until the Sales app can migrate them.
-    data_venda = models.DateField("data da venda", null=True, blank=True)
-    valor_venda = models.DecimalField(
-        "valor de venda",
-        max_digits=12,
-        decimal_places=2,
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(Decimal("0.01"))],
-    )
-
     criado_em = models.DateTimeField("criado em", auto_now_add=True)
     atualizado_em = models.DateTimeField("atualizado em", auto_now=True)
 
@@ -148,6 +139,10 @@ class Veiculo(models.Model):
         permissions = [
             ("delete_vehicle_photo", "Can delete vehicle photos"),
             ("view_inventory_analytics", "Can view inventory analytics"),
+            (
+                "delete_vehicle_without_operations",
+                "Can delete vehicles without stock operations",
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -254,7 +249,47 @@ class Veiculo(models.Model):
 
     def save(self, *args, **kwargs):
         self.normalizar_identificadores()
-        return super().save(*args, **kwargs)
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "quilometragem" not in update_fields:
+            return super().save(*args, **kwargs)
+
+        with transaction.atomic():
+            quilometragem_anterior = None
+            if self.pk:
+                quilometragem_anterior = (
+                    type(self)
+                    .objects.select_for_update()
+                    .filter(pk=self.pk)
+                    .values_list("quilometragem", flat=True)
+                    .first()
+                )
+            if quilometragem_anterior is not None and (
+                self.quilometragem is None
+                or self.quilometragem < quilometragem_anterior
+            ):
+                raise ValidationError(
+                    {
+                        "quilometragem": (
+                            "A quilometragem não pode ser reduzida ou removida."
+                        )
+                    }
+                )
+
+            resultado = super().save(*args, **kwargs)
+            if (
+                self.quilometragem is not None
+                and self.quilometragem != quilometragem_anterior
+            ):
+                HistoricoQuilometragem.objects.create(
+                    veiculo=self,
+                    quilometragem=self.quilometragem,
+                    motivo=(
+                        "Medição inicial do cadastro."
+                        if quilometragem_anterior is None
+                        else "Atualização de quilometragem."
+                    ),
+                )
+            return resultado
 
 
 class EntradaEstoque(models.Model):
@@ -280,6 +315,8 @@ class EntradaEstoque(models.Model):
         "valor de aquisição",
         max_digits=12,
         decimal_places=2,
+        null=True,
+        blank=True,
         validators=[MinValueValidator(Decimal("0.01"))],
     )
     origem = models.CharField(
@@ -340,7 +377,10 @@ class EntradaEstoque(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(valor_aquisicao__gt=0)
+                    (
+                        Q(valor_aquisicao__isnull=True)
+                        | Q(valor_aquisicao__gt=0)
+                    )
                     & (
                         Q(preco_anunciado__isnull=True)
                         | Q(preco_anunciado__gt=0)
@@ -370,6 +410,32 @@ class EntradaEstoque(models.Model):
 
     def __str__(self):
         return f"{self.veiculo} — {self.get_situacao_display()}"
+
+
+class HistoricoQuilometragem(models.Model):
+    veiculo = models.ForeignKey(
+        Veiculo,
+        on_delete=models.CASCADE,
+        related_name="historico_quilometragem",
+    )
+    quilometragem = models.PositiveIntegerField()
+    registrado_em = models.DateTimeField(
+        default=timezone.now, editable=False
+    )
+    responsavel = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="medicoes_quilometragem",
+    )
+    motivo = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ("-registrado_em", "-pk")
+
+    def __str__(self):
+        return f"{self.veiculo}: {self.quilometragem} km"
 
 
 class MovimentacaoEstoque(models.Model):

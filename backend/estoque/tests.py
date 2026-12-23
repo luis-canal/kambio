@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 from auditoria.models import RegistroAuditoria
 from estoque.models import (
     EntradaEstoque,
+    HistoricoQuilometragem,
     Marca,
     Modelo,
     MovimentacaoEstoque,
@@ -35,6 +36,7 @@ class StockApiTests(TestCase):
                 "view_marca",
                 "add_marca",
                 "view_modelo",
+                "add_modelo",
                 "view_veiculo",
                 "add_veiculo",
                 "change_veiculo",
@@ -172,7 +174,6 @@ class StockApiTests(TestCase):
             {
                 "veiculo": vehicle.pk,
                 "data_entrada": timezone.localdate().isoformat(),
-                "valor_aquisicao": "50000.00",
                 "origem": "compra",
             },
             format="json",
@@ -182,6 +183,7 @@ class StockApiTests(TestCase):
         entry = EntradaEstoque.objects.get(pk=response.data["id"])
         movement = MovimentacaoEstoque.objects.get(entrada=entry)
         self.assertEqual(entry.situacao, EntradaEstoque.Situacao.EM_PREPARACAO)
+        self.assertIsNone(entry.valor_aquisicao)
         self.assertEqual(
             movement.situacao_nova, EntradaEstoque.Situacao.EM_PREPARACAO
         )
@@ -237,6 +239,53 @@ class StockApiTests(TestCase):
         self.assertIn("situacao", readonly)
         self.assertNotIn("preco_anunciado", readonly)
 
+    def test_vehicle_admin_records_and_protects_mileage_history(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="Civic")
+        vehicle_admin = admin.site._registry[Veiculo]
+        request = RequestFactory().post("/admin/estoque/veiculo/add/")
+        request.user = self.user
+        vehicle = Veiculo(modelo=model, quilometragem=1000)
+
+        vehicle_admin.save_model(request, vehicle, form=None, change=False)
+        vehicle.quilometragem = 1100
+        vehicle_admin.save_model(request, vehicle, form=None, change=True)
+
+        self.assertEqual(
+            list(
+                vehicle.historico_quilometragem.values_list(
+                    "quilometragem", flat=True
+                ).order_by("quilometragem")
+            ),
+            [1000, 1100],
+        )
+        vehicle.quilometragem = 1050
+        with self.assertRaises(ValidationError):
+            vehicle_admin.save_model(request, vehicle, form=None, change=True)
+
+    def test_vehicle_admin_delete_requires_permission_and_no_entry(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="Civic")
+        vehicle = Veiculo.objects.create(modelo=model)
+        vehicle_admin = admin.site._registry[Veiculo]
+        request = RequestFactory().get("/admin/estoque/veiculo/")
+        request.user = self.user
+
+        self.assertFalse(vehicle_admin.has_delete_permission(request, vehicle))
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="estoque",
+                codename="delete_vehicle_without_operations",
+            )
+        )
+        request.user = get_user_model().objects.get(pk=self.user.pk)
+        self.assertTrue(vehicle_admin.has_delete_permission(request, vehicle))
+
+        linked_vehicle = self.create_vehicle(plate="XYZ1234")
+        self.assertFalse(
+            vehicle_admin.has_delete_permission(request, linked_vehicle)
+        )
+
     def test_vehicle_creation_is_audited(self):
         brand = Marca.objects.create(nome="Honda")
         model = Modelo.objects.create(marca=brand, nome="Civic")
@@ -267,6 +316,118 @@ class StockApiTests(TestCase):
         )
         self.assertEqual(entry.responsavel, self.user)
         self.assertNotIn("password", str(entry.alteracoes))
+        measurement = HistoricoQuilometragem.objects.get(
+            veiculo_id=response.data["id"]
+        )
+        self.assertEqual(measurement.quilometragem, 1000)
+        self.assertEqual(measurement.responsavel, self.user)
+
+    def test_mileage_updates_are_historical_and_cannot_decrease(self):
+        vehicle = self.create_vehicle()
+        response = self.client.post(
+            f"/api/v1/veiculos/{vehicle.pk}/quilometragem/",
+            {"quilometragem": 1200, "motivo": "Revisão"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        vehicle.refresh_from_db()
+        self.assertEqual(vehicle.quilometragem, 1200)
+        audit = RegistroAuditoria.objects.get(
+            entidade="estoque.Veiculo",
+            identificador=str(vehicle.pk),
+            acao=RegistroAuditoria.Acao.ALTERACAO,
+        )
+        self.assertEqual(
+            audit.alteracoes["quilometragem"],
+            {"before": 1000, "after": 1200},
+        )
+        self.assertEqual(
+            list(
+                vehicle.historico_quilometragem.values_list(
+                    "quilometragem", flat=True
+                ).order_by("quilometragem")
+            ),
+            [1000, 1200],
+        )
+        history_response = self.client.get(
+            f"/api/v1/veiculos/{vehicle.pk}/quilometragem/"
+        )
+        self.assertEqual(history_response.status_code, 200)
+        self.assertEqual(
+            [item["quilometragem"] for item in history_response.data],
+            [1200, 1000],
+        )
+
+        rejected = self.client.post(
+            f"/api/v1/veiculos/{vehicle.pk}/quilometragem/",
+            {"quilometragem": 1100},
+            format="json",
+        )
+        self.assertEqual(rejected.status_code, 400)
+        vehicle.refresh_from_db()
+        self.assertEqual(vehicle.quilometragem, 1200)
+
+        vehicle.quilometragem = 1100
+        with self.assertRaises(ValidationError):
+            vehicle.save(update_fields=("quilometragem",))
+        vehicle.refresh_from_db()
+        self.assertEqual(vehicle.quilometragem, 1200)
+
+    def test_vehicle_delete_requires_specific_permission_and_no_operations(self):
+        brand = Marca.objects.create(nome="Honda")
+        model = Modelo.objects.create(marca=brand, nome="Civic")
+        vehicle = Veiculo.objects.create(modelo=model)
+
+        url = f"/api/v1/veiculos/{vehicle.pk}/"
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="estoque",
+                codename="delete_vehicle_without_operations",
+            )
+        )
+        self.client.force_authenticate(
+            get_user_model().objects.get(pk=self.user.pk)
+        )
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+        linked_vehicle = self.create_vehicle(plate="XYZ1234")
+        linked_response = self.client.delete(
+            f"/api/v1/veiculos/{linked_vehicle.pk}/"
+        )
+        self.assertEqual(linked_response.status_code, 403)
+
+    def test_inactive_catalog_items_cannot_be_used_for_new_records(self):
+        brand = Marca.objects.create(nome="Inativa", ativo=False)
+        response = self.client.post(
+            "/api/v1/modelos/",
+            {"marca": brand.pk, "nome": "Modelo"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        active_brand = Marca.objects.create(nome="Ativa")
+        inactive_model = Modelo.objects.create(
+            marca=active_brand, nome="Inativo", ativo=False
+        )
+        vehicle_response = self.client.post(
+            "/api/v1/veiculos/",
+            {"modelo": inactive_model.pk},
+            format="json",
+        )
+        self.assertEqual(vehicle_response.status_code, 400)
+
+    def test_acquisition_cost_cannot_be_written_through_stock_api(self):
+        vehicle = self.create_vehicle()
+        response = self.client.post(
+            "/api/v1/entradas-estoque/",
+            {
+                "veiculo": vehicle.pk,
+                "data_entrada": timezone.localdate().isoformat(),
+                "valor_aquisicao": "50000.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_undocumented_vehicle_can_be_created_with_normalized_identifiers(self):
         brand = Marca.objects.create(nome="Honda")
