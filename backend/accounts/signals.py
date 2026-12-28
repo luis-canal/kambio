@@ -39,4 +39,30 @@ def ensure_default_groups(sender, apps, using, **kwargs):
             "view_inventory_analytics",
         ),
     )
-    employee_group.permissions.add(*employee_permissions)
+    customer_permissions = Permission.objects.using(using).filter(
+        content_type__app_label="clientes",
+        codename__in=(
+            "view_cliente",
+            "add_cliente",
+            "change_cliente",
+            "view_contatocliente",
+            "add_contatocliente",
+            "change_contatocliente",
+            "delete_contatocliente",
+            "view_enderecocliente",
+            "add_enderecocliente",
+            "change_enderecocliente",
+            "delete_enderecocliente",
+            "view_vinculoperfilcliente",
+            "add_vinculoperfilcliente",
+            "change_vinculoperfilcliente",
+            "delete_vinculoperfilcliente",
+            "view_interacaocliente",
+            "add_interacaocliente",
+            "change_interacaocliente",
+        ),
+    )
+    employee_group.permissions.add(
+        *employee_permissions,
+        *customer_permissions,
+    )

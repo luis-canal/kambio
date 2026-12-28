@@ -41,6 +41,24 @@ class SessionAuthenticationTests(TestCase):
         self.assertTrue(
             employee_group.permissions.filter(codename="view_veiculo").exists()
         )
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="clientes",
+                codename="add_cliente",
+            ).exists()
+        )
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="clientes",
+                codename="add_interacaocliente",
+            ).exists()
+        )
+        self.assertFalse(
+            employee_group.permissions.filter(
+                content_type__app_label="clientes",
+                codename="delete_cliente",
+            ).exists()
+        )
         self.assertFalse(
             employee_group.permissions.filter(
                 codename="change_stock_entry_status"
