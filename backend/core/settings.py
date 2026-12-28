@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'django_filters',
     'accounts.apps.AccountsConfig',
     'auditoria.apps.AuditoriaConfig',
+    'clientes.apps.ClientesConfig',
     'estoque.apps.EstoqueConfig',
     'relatorios.apps.RelatoriosConfig',
 ]
