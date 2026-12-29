@@ -42,6 +42,9 @@ def ensure_default_groups(sender, apps, using, **kwargs):
     customer_permissions = Permission.objects.using(using).filter(
         content_type__app_label="clientes",
         codename__in=(
+            "view_perfilrelacionamento",
+            "view_origemcontato",
+            "view_tipointeracao",
             "view_cliente",
             "add_cliente",
             "change_cliente",

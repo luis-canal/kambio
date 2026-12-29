@@ -2,11 +2,13 @@ from datetime import timedelta
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from auditoria.models import RegistroAuditoria
 
@@ -641,3 +643,391 @@ class ClienteAdminTests(TestCase):
                 acao=RegistroAuditoria.Acao.CRIACAO,
             ).exists()
         )
+
+
+class ClienteApiTests(TestCase):
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_user(
+            username="funcionario-api",
+            full_name="Funcionário da API",
+            password="Secure-test-password-2026",
+        )
+        permissoes = Permission.objects.filter(
+            content_type__app_label="clientes",
+            codename__in=(
+                "view_cliente",
+                "add_cliente",
+                "change_cliente",
+                "view_contatocliente",
+                "add_contatocliente",
+                "change_contatocliente",
+                "delete_contatocliente",
+                "view_enderecocliente",
+                "add_enderecocliente",
+                "change_enderecocliente",
+                "delete_enderecocliente",
+                "view_vinculoperfilcliente",
+                "add_vinculoperfilcliente",
+                "change_vinculoperfilcliente",
+                "delete_vinculoperfilcliente",
+                "view_interacaocliente",
+                "add_interacaocliente",
+                "change_interacaocliente",
+                "view_perfilrelacionamento",
+                "view_origemcontato",
+                "view_tipointeracao",
+                "add_perfilrelacionamento",
+                "change_perfilrelacionamento",
+                "add_origemcontato",
+                "change_origemcontato",
+                "add_tipointeracao",
+                "change_tipointeracao",
+            ),
+        )
+        self.usuario.user_permissions.add(*permissoes)
+        self.cliente_api = APIClient()
+        self.cliente_api.force_authenticate(self.usuario)
+
+    def criar_cliente(self, nome="Cliente API", **atributos):
+        dados = {
+            "tipo_pessoa": Cliente.TipoPessoa.FISICA,
+            "nome": nome,
+        }
+        dados.update(atributos)
+        return Cliente.objects.create(**dados)
+
+    def test_api_cria_cliente_contato_endereco_e_interacao(self):
+        origem = OrigemContato.objects.get(nome="Indicação")
+        perfil = PerfilRelacionamento.objects.get(nome="Interessado")
+        tipo = TipoInteracao.objects.get(nome="Ligação")
+        agora = timezone.now()
+
+        resposta_cliente = self.cliente_api.post(
+            "/api/v1/clientes/",
+            {
+                "tipo_pessoa": Cliente.TipoPessoa.FISICA,
+                "nome": "Ana Souza",
+                "documento": "529.982.247-25",
+                "origem_contato": origem.pk,
+                "perfis": [perfil.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(resposta_cliente.status_code, 201)
+        cliente_id = resposta_cliente.data["id"]
+        self.assertEqual(
+            resposta_cliente.data["documento"],
+            "52998224725",
+        )
+
+        resposta_contato = self.cliente_api.post(
+            "/api/v1/contatos-clientes/",
+            {
+                "cliente": cliente_id,
+                "tipo": ContatoCliente.Tipo.TELEFONE,
+                "valor": "+55 11 99999-1111",
+            },
+            format="json",
+        )
+        self.assertEqual(resposta_contato.status_code, 201)
+        self.assertTrue(resposta_contato.data["principal"])
+
+        resposta_endereco = self.cliente_api.post(
+            "/api/v1/enderecos-clientes/",
+            {
+                "cliente": cliente_id,
+                "cep": "01001-000",
+                "rua": "Praça da Sé",
+                "numero": "1",
+                "cidade": "São Paulo",
+                "estado": "SP",
+            },
+            format="json",
+        )
+        self.assertEqual(resposta_endereco.status_code, 201)
+
+        resposta_interacao = self.cliente_api.post(
+            "/api/v1/interacoes-clientes/",
+            {
+                "cliente": cliente_id,
+                "tipo": tipo.pk,
+                "data_hora": agora.isoformat(),
+                "responsavel": str(self.usuario.pk),
+                "descricao": "Solicitou informações sobre um veículo.",
+                "proximo_contato": (
+                    agora + timedelta(days=2)
+                ).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(resposta_interacao.status_code, 201)
+        self.assertEqual(
+            resposta_interacao.data["responsavel_nome"],
+            self.usuario.full_name,
+        )
+
+        detalhe = self.cliente_api.get(f"/api/v1/clientes/{cliente_id}/")
+        self.assertEqual(detalhe.status_code, 200)
+        self.assertEqual(detalhe.data["origem_contato"], origem.pk)
+        self.assertEqual(detalhe.data["perfis"], [perfil.pk])
+        self.assertEqual(detalhe.data["endereco"]["estado"], "SP")
+        self.assertEqual(len(detalhe.data["contatos"]), 1)
+        self.assertEqual(len(detalhe.data["interacoes"]), 1)
+        self.assertIsNotNone(detalhe.data["ultimo_contato"])
+        self.assertIsNotNone(detalhe.data["proximo_contato"])
+
+    def test_filtros_busca_e_pesquisa_por_documento_formatado(self):
+        origem = OrigemContato.objects.get(nome="Instagram")
+        perfil = PerfilRelacionamento.objects.get(nome="Comprador")
+        tipo = TipoInteracao.objects.get(nome="Ligação")
+        cliente = self.criar_cliente(
+            nome="Cliente filtrado",
+            documento="529.982.247-25",
+            origem_contato=origem,
+        )
+        cliente.perfis.add(perfil)
+        InteracaoCliente.objects.create(
+            cliente=cliente,
+            tipo=tipo,
+            responsavel=self.usuario,
+            descricao="Contato para filtro.",
+        )
+        hoje = timezone.localdate().isoformat()
+
+        filtros = self.cliente_api.get(
+            "/api/v1/clientes/",
+            {
+                "tipo_pessoa": Cliente.TipoPessoa.FISICA,
+                "ativo": "true",
+                "perfis": str(perfil.pk),
+                "origem_contato": str(origem.pk),
+                "responsavel": str(self.usuario.pk),
+                "cadastro_de": hoje,
+                "cadastro_ate": hoje,
+                "ultimo_contato_de": hoje,
+                "ultimo_contato_ate": hoje,
+            },
+        )
+        self.assertEqual(filtros.status_code, 200)
+        self.assertEqual(filtros.data["count"], 1)
+
+        busca_documento = self.cliente_api.get(
+            "/api/v1/clientes/",
+            {"search": "529.982.247-25"},
+        )
+        self.assertEqual(busca_documento.status_code, 200)
+        self.assertEqual(busca_documento.data["count"], 1)
+
+    def test_acompanhamento_usa_a_interacao_mais_recente_e_so_clientes_ativos(
+        self,
+    ):
+        tipo = TipoInteracao.objects.get(nome="Ligação")
+        agora = timezone.now()
+        cliente = self.criar_cliente(nome="Cliente acompanhado")
+        InteracaoCliente.objects.create(
+            cliente=cliente,
+            tipo=tipo,
+            data_hora=agora - timedelta(days=2),
+            responsavel=self.usuario,
+            descricao="Interação anterior.",
+            proximo_contato=agora + timedelta(days=1),
+        )
+        InteracaoCliente.objects.create(
+            cliente=cliente,
+            tipo=tipo,
+            data_hora=agora - timedelta(days=1),
+            responsavel=self.usuario,
+            descricao="Interação mais recente.",
+        )
+        inativo = self.criar_cliente(
+            nome="Cliente inativo",
+            ativo=False,
+        )
+        InteracaoCliente.objects.create(
+            cliente=inativo,
+            tipo=tipo,
+            descricao="Não deve aparecer.",
+        )
+
+        resposta = self.cliente_api.get(
+            "/api/v1/clientes/acompanhamento/"
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.data["count"], 1)
+        resultado = resposta.data["results"][0]
+        self.assertEqual(resultado["nome"], "Cliente acompanhado")
+        self.assertIsNone(resultado["proximo_contato"])
+        self.assertEqual(
+            resultado["responsavel_ultimo_contato"],
+            self.usuario.full_name,
+        )
+
+    def test_catalogos_sao_editaveis_e_inativam_sem_exclusao(self):
+        resposta_criacao = self.cliente_api.post(
+            "/api/v1/origens-contato/",
+            {"nome": "Evento", "ativo": True},
+            format="json",
+        )
+        self.assertEqual(resposta_criacao.status_code, 201)
+        origem_id = resposta_criacao.data["id"]
+
+        resposta_edicao = self.cliente_api.patch(
+            f"/api/v1/origens-contato/{origem_id}/",
+            {"ativo": False},
+            format="json",
+        )
+        self.assertEqual(resposta_edicao.status_code, 200)
+        self.assertFalse(resposta_edicao.data["ativo"])
+
+        self.usuario.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="clientes",
+                codename="delete_origemcontato",
+            )
+        )
+        resposta_exclusao = self.cliente_api.delete(
+            f"/api/v1/origens-contato/{origem_id}/"
+        )
+        self.assertEqual(resposta_exclusao.status_code, 403)
+        self.assertTrue(OrigemContato.objects.filter(pk=origem_id).exists())
+
+    def test_referencias_inativas_sao_preservadas_mas_nao_aceitas_em_novos_vinculos(
+        self,
+    ):
+        origem_atual = OrigemContato.objects.get(nome="Facebook")
+        origem_inativa = OrigemContato.objects.create(
+            nome="Origem inativa",
+            ativo=False,
+        )
+        perfil_atual = PerfilRelacionamento.objects.get(nome="Vendedor")
+        perfil_inativo = PerfilRelacionamento.objects.create(
+            nome="Perfil inativo",
+            ativo=False,
+        )
+        tipo_atual = TipoInteracao.objects.get(nome="Visita")
+        cliente = self.criar_cliente(
+            origem_contato=origem_atual,
+        )
+        cliente.perfis.add(perfil_atual)
+        interacao = InteracaoCliente.objects.create(
+            cliente=cliente,
+            tipo=tipo_atual,
+            descricao="Interação existente.",
+        )
+        origem_atual.ativo = False
+        origem_atual.save()
+        perfil_atual.ativo = False
+        perfil_atual.save()
+        tipo_atual.ativo = False
+        tipo_atual.save()
+
+        atualizacao_cliente = self.cliente_api.patch(
+            f"/api/v1/clientes/{cliente.pk}/",
+            {"observacoes": "Atualização sem trocar referências."},
+            format="json",
+        )
+        self.assertEqual(atualizacao_cliente.status_code, 200)
+        self.assertEqual(
+            atualizacao_cliente.data["origem_contato"],
+            origem_atual.pk,
+        )
+        self.assertEqual(atualizacao_cliente.data["perfis"], [perfil_atual.pk])
+
+        origem_nao_vinculada = self.cliente_api.patch(
+            f"/api/v1/clientes/{cliente.pk}/",
+            {"origem_contato": origem_inativa.pk},
+            format="json",
+        )
+        self.assertEqual(origem_nao_vinculada.status_code, 400)
+        perfil_nao_vinculado = self.cliente_api.patch(
+            f"/api/v1/clientes/{cliente.pk}/",
+            {"perfis": [perfil_inativo.pk]},
+            format="json",
+        )
+        self.assertEqual(perfil_nao_vinculado.status_code, 400)
+
+        atualizacao_interacao = self.cliente_api.patch(
+            f"/api/v1/interacoes-clientes/{interacao.pk}/",
+            {"descricao": "Descrição atualizada."},
+            format="json",
+        )
+        self.assertEqual(atualizacao_interacao.status_code, 200)
+        nova_interacao = self.cliente_api.post(
+            "/api/v1/interacoes-clientes/",
+            {
+                "cliente": cliente.pk,
+                "tipo": tipo_atual.pk,
+                "descricao": "Não pode usar um tipo inativo.",
+            },
+            format="json",
+        )
+        self.assertEqual(nova_interacao.status_code, 400)
+
+    def test_contato_principal_e_auditoria_de_sua_troca(self):
+        cliente = self.criar_cliente()
+        primeiro = self.cliente_api.post(
+            "/api/v1/contatos-clientes/",
+            {
+                "cliente": cliente.pk,
+                "tipo": ContatoCliente.Tipo.TELEFONE,
+                "valor": "+55 11 99999-2222",
+            },
+            format="json",
+        )
+        segundo = self.cliente_api.post(
+            "/api/v1/contatos-clientes/",
+            {
+                "cliente": cliente.pk,
+                "tipo": ContatoCliente.Tipo.EMAIL,
+                "valor": "cliente@example.com",
+                "principal": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(primeiro.status_code, 201)
+        self.assertEqual(segundo.status_code, 201, segundo.data)
+        self.assertFalse(
+            ContatoCliente.objects.get(pk=primeiro.data["id"]).principal
+        )
+        self.assertTrue(
+            ContatoCliente.objects.get(pk=segundo.data["id"]).principal
+        )
+        self.assertTrue(
+            RegistroAuditoria.objects.filter(
+                entidade=ContatoCliente._meta.label,
+                acao=RegistroAuditoria.Acao.ALTERACAO,
+                identificador=str(primeiro.data["id"]),
+            ).exists()
+        )
+
+        nao_pode_remover_principal = self.cliente_api.patch(
+            f"/api/v1/contatos-clientes/{segundo.data['id']}/",
+            {"principal": False},
+            format="json",
+        )
+        self.assertEqual(nao_pode_remover_principal.status_code, 400)
+
+    def test_cliente_nao_pode_ser_excluido_mesmo_com_permissao(self):
+        cliente = self.criar_cliente()
+        self.usuario.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="clientes",
+                codename="delete_cliente",
+            )
+        )
+
+        resposta = self.cliente_api.delete(
+            f"/api/v1/clientes/{cliente.pk}/"
+        )
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertTrue(Cliente.objects.filter(pk=cliente.pk).exists())
+
+    def test_api_exige_autenticacao(self):
+        self.cliente_api.force_authenticate(user=None)
+
+        resposta = self.cliente_api.get("/api/v1/clientes/")
+
+        self.assertEqual(resposta.status_code, 403)

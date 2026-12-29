@@ -86,7 +86,7 @@ O Django Groups e Permissions controlam o acesso. As operações de escrita na A
 | Grupo inicial | Acesso padrão |
 |---|---|
 | `ADMINISTRADOR` | Todas as permissões dos módulos de usuários, estoque e auditoria |
-| `FUNCIONÁRIO` | Consultar, cadastrar e editar marcas, modelos e veículos; sem exclusão, alteração de preço ou alteração de situação por padrão |
+| `FUNCIONÁRIO` | Consultar, cadastrar e editar clientes e seus registros relacionados; consultar os catálogos de clientes; consultar, cadastrar e editar marcas, modelos e veículos; sem exclusão, alteração de preço ou alteração de situação por padrão |
 
 Permissões granulares de veículo:
 
@@ -102,6 +102,97 @@ Permissões granulares de veículo:
 | `estoque.view_inventory_analytics` | Acessar relatórios PDF de estoque |
 
 Marcas e modelos não podem ser excluídos fisicamente; use `ativo=false` para desativá-los. Veículos com entradas de estoque não podem ser excluídos mesmo que o usuário tenha as permissões de exclusão. Grupos e permissões podem ser administrados no Django Admin. Os grupos `ADMINISTRADOR` e `FUNCIONÁRIO` recebem `estoque.view_inventory_analytics` por padrão.
+
+## Recursos de clientes
+
+Os endpoints de clientes exigem sessão autenticada e as permissões Django do modelo correspondente. O grupo inicial `FUNCIONÁRIO` pode consultar, cadastrar e editar clientes, contatos, endereços, vínculos de perfil e interações; pode excluir contatos, endereços e vínculos de perfil. Para catálogos, esse grupo tem acesso somente de leitura. O grupo `ADMINISTRADOR` recebe todas as permissões por padrão.
+
+Clientes e catálogos não podem ser excluídos fisicamente, mesmo que o usuário tenha permissão `delete` do modelo. Para clientes e catálogos, use `ativo=false` para inativar e `ativo=true` para reativar. Registros históricos continuam exibindo as referências que já usavam um catálogo inativado; novas associações precisam usar opções ativas.
+
+| Recurso | Coleção | Detalhe |
+|---|---|---|
+| Clientes | `/api/v1/clientes/` | `/api/v1/clientes/{id}/` |
+| Acompanhamento | `/api/v1/clientes/acompanhamento/` | — |
+| Endereços | `/api/v1/enderecos-clientes/` | `/api/v1/enderecos-clientes/{id}/` |
+| Contatos | `/api/v1/contatos-clientes/` | `/api/v1/contatos-clientes/{id}/` |
+| Interações | `/api/v1/interacoes-clientes/` | `/api/v1/interacoes-clientes/{id}/` |
+| Perfis de relacionamento | `/api/v1/perfis-relacionamento/` | `/api/v1/perfis-relacionamento/{id}/` |
+| Origens de contato | `/api/v1/origens-contato/` | `/api/v1/origens-contato/{id}/` |
+| Tipos de interação | `/api/v1/tipos-interacao/` | `/api/v1/tipos-interacao/{id}/` |
+
+As coleções aceitam `GET` e `POST`; os detalhes aceitam `GET`, `PUT` e `PATCH`. `DELETE` é bloqueado para clientes e catálogos. Para contatos, endereços, interações e vínculos de perfil, exclusão depende da permissão `delete` apropriada. Os perfis de um cliente são gerenciados pelo campo `perfis` no endpoint de clientes, não há endpoint separado para os vínculos.
+
+### Cliente
+
+Exemplo de criação:
+
+```http
+POST /api/v1/clientes/
+Content-Type: application/json
+X-CSRFToken: token-csrf
+
+{
+  "tipo_pessoa": "fisica",
+  "nome": "Ana Souza",
+  "documento": "529.982.247-25",
+  "origem_contato": 1,
+  "perfis": [1]
+}
+```
+
+`tipo_pessoa` e `nome` são os únicos campos obrigatórios. CPF/CNPJ é normalizado para letras maiúsculas e dígitos, validado conforme o tipo de pessoa e não pode se repetir. O documento é opcional. Pessoa física aceita `data_nascimento`, pessoa jurídica aceita `nome_fantasia`. `origem_contato` e `perfis` recebem IDs; os IDs informados precisam estar ativos, exceto referências inativas que já estejam associadas ao cliente e sejam mantidas sem alteração.
+
+| Campo | Tipo | Obrigatório | Regras |
+|---|---|---|---|
+| `id` | inteiro | Somente leitura | Gerado pelo banco |
+| `tipo_pessoa` | enum | Sim | `fisica` ou `juridica` |
+| `nome` | texto | Sim | Nome completo ou razão social |
+| `nome_fantasia` | texto | Não | Usado para pessoa jurídica |
+| `documento` | texto ou vazio | Não | CPF/CNPJ válido para o tipo de pessoa; normalizado e único |
+| `data_nascimento` | data ou nulo | Não | `YYYY-MM-DD`; somente pessoa física |
+| `observacoes` | texto | Não | Texto livre |
+| `origem_contato` | inteiro ou nulo | Não | ID de origem ativa |
+| `perfis` | lista de inteiros | Não | IDs de perfis ativos; vários perfis são permitidos |
+| `ativo` | booleano | Não | Padrão `true`; inativar em vez de excluir |
+| `criado_em`, `atualizado_em` | datetime | Somente leitura | ISO 8601 |
+
+`GET /api/v1/clientes/{id}/` retorna também `endereco` (objeto ou `null`), `contatos` e `interacoes`. Nas listagens, cada cliente inclui `ultimo_contato`, `proximo_contato`, `responsavel_ultimo_contato_id` e `responsavel_ultimo_contato`, derivados da interação mais recente por data/hora. `proximo_contato` é o próximo contato definido nessa interação e pode ser `null`.
+
+### Contatos, endereço e interações
+
+Um cliente pode ter vários contatos. `tipo` do contato aceita `telefone` ou `email`; para e-mail, `valor` deve ser um endereço válido. Se nenhum principal existir, o primeiro contato criado se torna principal. Ao marcar outro contato como principal, o anterior é desmarcado automaticamente; a API impede deixar um cliente com contatos sem nenhum principal. Um contato não pode ser transferido para outro cliente. Campos: `cliente` (ID), `tipo`, `valor`, `descricao` e `principal`.
+
+Cada cliente pode ter um único endereço, criado ou editado em `/api/v1/enderecos-clientes/`. Campos: `cliente` (ID), `cep`, `rua`, `numero`, `complemento`, `bairro`, `cidade` e `estado`; os componentes do endereço são opcionais.
+
+Uma interação exige `cliente` (ID) e `tipo` (ID de tipo ativo). `data_hora` é um datetime ISO 8601 e assume o horário atual quando omitido. `responsavel` é o UUID do funcionário ativo e é opcional; a resposta inclui `tipo_nome` e `responsavel_nome`. `descricao` resume o atendimento e `proximo_contato` é um datetime opcional. Referências inativas existentes podem ser mantidas ao editar outros campos da interação, mas não usadas em novas interações ou substituições.
+
+Os catálogos de perfil, origem e tipo de interação podem ser administrados por usuários com as permissões `add` e `change` dos respectivos modelos; as alterações de `ativo` fazem a inativação e reativação. Campos de perfil: `nome`, `descricao`, `ativo`; origem e tipo: `nome`, `ativo`.
+
+### Acompanhamento, filtros e ordenação
+
+`GET /api/v1/clientes/acompanhamento/` retorna clientes ativos, paginados, priorizando a data de próximo contato mais próxima. Campos resumidos incluem nome, tipo de pessoa, último e próximo contato e funcionário responsável pelo último contato. O endpoint também aceita os filtros de cliente descritos abaixo.
+
+Em `/api/v1/clientes/` e no acompanhamento:
+
+| Parâmetro | Descrição |
+|---|---|
+| `search` | Busca por nome, nome fantasia, CPF/CNPJ ou valor de contato. Documento formatado também é aceito. |
+| `tipo_pessoa` | `fisica` ou `juridica` |
+| `perfis` | ID de perfil; pode ser repetido para combinar perfis |
+| `origem_contato` | ID da origem |
+| `responsavel` | UUID do responsável da interação mais recente |
+| `ativo` | `true` ou `false` |
+| `cadastro_de`, `cadastro_ate` | Limites inclusivos de cadastro, `YYYY-MM-DD` |
+| `ultimo_contato_de`, `ultimo_contato_ate` | Limites inclusivos da data da interação mais recente, `YYYY-MM-DD` |
+| `ordering` | `nome`, `tipo_pessoa`, `criado_em`, `ultimo_contato_data_hora` ou `proximo_contato_data_hora`; prefixe com `-` para ordem decrescente |
+
+Em `/api/v1/contatos-clientes/`, filtros disponíveis: `cliente`, `tipo`, `principal`; busca por `search` em valor ou nome do cliente. Em `/api/v1/enderecos-clientes/`: filtro `cliente` e busca em rua, bairro, cidade ou nome do cliente. Em `/api/v1/interacoes-clientes/`: filtros `cliente`, `tipo`, `responsavel`, `data_de`, `data_ate`, `proximo_contato_de` e `proximo_contato_ate` (datas inclusivas); busca por `search` em cliente, tipo, responsável ou descrição. Cada catálogo aceita filtro `ativo` e `search` no nome; perfis também permitem busca na descrição.
+
+Exemplo de listagem de clientes acompanhados de um responsável, com busca por nome ou documento:
+
+```http
+GET /api/v1/clientes/acompanhamento/?responsavel=uuid-do-funcionario&search=Ana
+```
 
 ## Relatórios PDF de estoque
 
@@ -318,4 +409,4 @@ Os registros são gerados pelo backend e podem ser consultados em modo somente l
 
 ## Recursos ainda não disponíveis
 
-Não há endpoints para clientes, vendas, fotografias ou dashboard. A permissão de analytics dá acesso somente aos relatórios PDF descritos acima; não há endpoints de indicadores JSON.
+Não há endpoints para vendas, fotografias ou dashboard. A permissão de analytics dá acesso somente aos relatórios PDF descritos acima; não há endpoints de indicadores JSON.

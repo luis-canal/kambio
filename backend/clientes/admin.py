@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import F, Q
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
@@ -24,26 +24,7 @@ from .models import (
     TipoInteracao,
     VinculoPerfilCliente,
 )
-
-
-def anotar_ultima_interacao(queryset):
-    ultima_interacao = InteracaoCliente.objects.filter(
-        cliente_id=OuterRef("pk")
-    ).order_by("-data_hora", "-pk")
-    return queryset.annotate(
-        ultimo_contato_data_hora=Subquery(
-            ultima_interacao.values("data_hora")[:1]
-        ),
-        proximo_contato_data_hora=Subquery(
-            ultima_interacao.values("proximo_contato")[:1]
-        ),
-        responsavel_ultimo_contato_id=Subquery(
-            ultima_interacao.values("responsavel_id")[:1]
-        ),
-        responsavel_ultimo_contato_nome=Subquery(
-            ultima_interacao.values("responsavel__full_name")[:1]
-        ),
-    )
+from .queries import anotar_ultima_interacao
 
 
 class ClienteAdminForm(forms.ModelForm):

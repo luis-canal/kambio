@@ -53,6 +53,18 @@ class SessionAuthenticationTests(TestCase):
                 codename="add_interacaocliente",
             ).exists()
         )
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="clientes",
+                codename="view_perfilrelacionamento",
+            ).exists()
+        )
+        self.assertFalse(
+            employee_group.permissions.filter(
+                content_type__app_label="clientes",
+                codename="change_perfilrelacionamento",
+            ).exists()
+        )
         self.assertFalse(
             employee_group.permissions.filter(
                 content_type__app_label="clientes",
