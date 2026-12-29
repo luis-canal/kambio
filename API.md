@@ -85,7 +85,7 @@ O Django Groups e Permissions controlam o acesso. As operações de escrita na A
 
 | Grupo inicial | Acesso padrão |
 |---|---|
-| `ADMINISTRADOR` | Todas as permissões dos módulos de usuários, estoque e auditoria |
+| `ADMINISTRADOR` | Todas as permissões disponíveis no sistema |
 | `FUNCIONÁRIO` | Consultar, cadastrar e editar clientes e seus registros relacionados; consultar os catálogos de clientes; consultar, cadastrar e editar marcas, modelos e veículos; sem exclusão, alteração de preço ou alteração de situação por padrão |
 
 Permissões granulares de veículo:
@@ -105,9 +105,13 @@ Marcas e modelos não podem ser excluídos fisicamente; use `ativo=false` para d
 
 ## Recursos de clientes
 
-Os endpoints de clientes exigem sessão autenticada e as permissões Django do modelo correspondente. O grupo inicial `FUNCIONÁRIO` pode consultar, cadastrar e editar clientes, contatos, endereços, vínculos de perfil e interações; pode excluir contatos, endereços e vínculos de perfil. Para catálogos, esse grupo tem acesso somente de leitura. O grupo `ADMINISTRADOR` recebe todas as permissões por padrão.
+Os endpoints de clientes exigem sessão autenticada. `GET`, `HEAD` e `OPTIONS` exigem a permissão `view` do modelo; `POST` exige `add`, `PUT` e `PATCH` exigem `change`, e `DELETE` exige `delete`. O grupo inicial `FUNCIONÁRIO` pode consultar, cadastrar e editar clientes, contatos, endereços, vínculos de perfil e interações; pode excluir contatos, endereços e vínculos de perfil. Para catálogos, esse grupo tem acesso somente de leitura. O grupo `ADMINISTRADOR` recebe todas as permissões por padrão.
 
 Clientes e catálogos não podem ser excluídos fisicamente, mesmo que o usuário tenha permissão `delete` do modelo. Para clientes e catálogos, use `ativo=false` para inativar e `ativo=true` para reativar. Registros históricos continuam exibindo as referências que já usavam um catálogo inativado; novas associações precisam usar opções ativas.
+
+#### Administração pelo Django Admin
+
+Em `/admin/clientes/cliente/`, usuários com as permissões administrativas correspondentes podem cadastrar e consultar clientes. O formulário de detalhe reúne identificação e dados pessoais, endereço, contatos, perfis e interações; a listagem oferece busca e filtros por situação, tipo de pessoa, perfil, origem, período de cadastro, responsável pelo último contato e data do último contato. A ação **Acompanhamento** exibe clientes ativos com o último contato, o próximo contato e o responsável, com filtros por texto, responsável e período do último contato. Os catálogos são administrados nas seções **Perfis de relacionamento**, **Origens do contato** e **Tipos de interação**; podem ser inativados ou reativados, mas não excluídos.
 
 | Recurso | Coleção | Detalhe |
 |---|---|---|
@@ -164,13 +168,13 @@ Um cliente pode ter vários contatos. `tipo` do contato aceita `telefone` ou `em
 
 Cada cliente pode ter um único endereço, criado ou editado em `/api/v1/enderecos-clientes/`. Campos: `cliente` (ID), `cep`, `rua`, `numero`, `complemento`, `bairro`, `cidade` e `estado`; os componentes do endereço são opcionais.
 
-Uma interação exige `cliente` (ID) e `tipo` (ID de tipo ativo). `data_hora` é um datetime ISO 8601 e assume o horário atual quando omitido. `responsavel` é o UUID do funcionário ativo e é opcional; a resposta inclui `tipo_nome` e `responsavel_nome`. `descricao` resume o atendimento e `proximo_contato` é um datetime opcional. Referências inativas existentes podem ser mantidas ao editar outros campos da interação, mas não usadas em novas interações ou substituições.
+Uma interação exige `cliente` (ID), `tipo` (ID de tipo ativo) e `descricao`. `data_hora` é um datetime ISO 8601 e assume o horário atual quando omitido. `responsavel` é o UUID do funcionário ativo e é opcional; a resposta inclui `tipo_nome` e `responsavel_nome`. `proximo_contato` é um datetime opcional. Referências inativas existentes podem ser mantidas ao editar outros campos da interação, mas não usadas em novas interações ou substituições.
 
 Os catálogos de perfil, origem e tipo de interação podem ser administrados por usuários com as permissões `add` e `change` dos respectivos modelos; as alterações de `ativo` fazem a inativação e reativação. Campos de perfil: `nome`, `descricao`, `ativo`; origem e tipo: `nome`, `ativo`.
 
 ### Acompanhamento, filtros e ordenação
 
-`GET /api/v1/clientes/acompanhamento/` retorna clientes ativos, paginados, priorizando a data de próximo contato mais próxima. Campos resumidos incluem nome, tipo de pessoa, último e próximo contato e funcionário responsável pelo último contato. O endpoint também aceita os filtros de cliente descritos abaixo.
+`GET /api/v1/clientes/acompanhamento/` retorna clientes ativos, paginados, priorizando a data de próximo contato mais próxima; clientes sem próximo contato definido aparecem depois dos que têm uma data agendada. Campos resumidos incluem nome, tipo de pessoa, último e próximo contato e funcionário responsável pelo último contato. O endpoint também aceita os filtros de cliente descritos abaixo.
 
 Em `/api/v1/clientes/` e no acompanhamento:
 

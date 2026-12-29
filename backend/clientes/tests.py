@@ -863,6 +863,38 @@ class ClienteApiTests(TestCase):
             self.usuario.full_name,
         )
 
+    def test_acompanhamento_ordena_proximos_contatos_antes_dos_sem_data(self):
+        tipo = TipoInteracao.objects.get(nome="Ligação")
+        agora = timezone.now()
+        contatos = (
+            ("Contato mais distante", agora + timedelta(days=5)),
+            ("Contato mais próximo", agora + timedelta(days=1)),
+            ("Sem próximo contato", None),
+        )
+        for nome, proximo_contato in contatos:
+            cliente = self.criar_cliente(nome=nome)
+            InteracaoCliente.objects.create(
+                cliente=cliente,
+                tipo=tipo,
+                responsavel=self.usuario,
+                descricao="Interação para acompanhamento.",
+                proximo_contato=proximo_contato,
+            )
+
+        resposta = self.cliente_api.get(
+            "/api/v1/clientes/acompanhamento/"
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            [cliente["nome"] for cliente in resposta.data["results"]],
+            [
+                "Contato mais próximo",
+                "Contato mais distante",
+                "Sem próximo contato",
+            ],
+        )
+
     def test_catalogos_sao_editaveis_e_inativam_sem_exclusao(self):
         resposta_criacao = self.cliente_api.post(
             "/api/v1/origens-contato/",
@@ -1031,3 +1063,59 @@ class ClienteApiTests(TestCase):
         resposta = self.cliente_api.get("/api/v1/clientes/")
 
         self.assertEqual(resposta.status_code, 403)
+
+    def test_api_respeita_permissao_de_visualizacao(self):
+        usuario_sem_permissao = get_user_model().objects.create_user(
+            username="sem-permissao-api",
+            full_name="Usuário sem permissão",
+            password="Secure-test-password-2026",
+        )
+        cliente_api = APIClient()
+        cliente_api.force_authenticate(usuario_sem_permissao)
+
+        resposta = cliente_api.get("/api/v1/clientes/")
+
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_api_cria_cliente_com_campos_minimos_e_rejeita_documento_invalido(
+        self,
+    ):
+        resposta_minima = self.cliente_api.post(
+            "/api/v1/clientes/",
+            {
+                "tipo_pessoa": Cliente.TipoPessoa.FISICA,
+                "nome": "Cadastro mínimo",
+            },
+            format="json",
+        )
+        self.assertEqual(resposta_minima.status_code, 201)
+
+        resposta_documento_invalido = self.cliente_api.post(
+            "/api/v1/clientes/",
+            {
+                "tipo_pessoa": Cliente.TipoPessoa.FISICA,
+                "nome": "Documento inválido",
+                "documento": "529.982.247-24",
+            },
+            format="json",
+        )
+
+        self.assertEqual(resposta_documento_invalido.status_code, 400)
+        self.assertIn("documento", resposta_documento_invalido.data["errors"])
+
+        cliente = self.criar_cliente(nome="Cliente da interação")
+        tipo = TipoInteracao.objects.get(nome="Ligação")
+        resposta_interacao_sem_descricao = self.cliente_api.post(
+            "/api/v1/interacoes-clientes/",
+            {
+                "cliente": cliente.pk,
+                "tipo": tipo.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(resposta_interacao_sem_descricao.status_code, 400)
+        self.assertIn(
+            "descricao",
+            resposta_interacao_sem_descricao.data["errors"],
+        )

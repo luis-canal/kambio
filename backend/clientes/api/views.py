@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import ProtectedError, Q
+from django.db.models import F, ProtectedError, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
 from rest_framework.decorators import action
@@ -45,6 +45,15 @@ class BloquearExclusaoFisica(BasePermission):
         return False
 
 
+class PermissoesModeloCliente(DjangoModelPermissions):
+    perms_map = {
+        **DjangoModelPermissions.perms_map,
+        "GET": ["%(app_label)s.view_%(model_name)s"],
+        "HEAD": ["%(app_label)s.view_%(model_name)s"],
+        "OPTIONS": ["%(app_label)s.view_%(model_name)s"],
+    }
+
+
 class BuscaClienteFilter(filters.SearchFilter):
     def filter_queryset(self, request, queryset, view):
         queryset_base = queryset
@@ -61,7 +70,7 @@ class BuscaClienteFilter(filters.SearchFilter):
 
 
 class AuditedModelViewSet(viewsets.ModelViewSet):
-    permission_classes = (DjangoModelPermissions,)
+    permission_classes = (PermissoesModeloCliente,)
 
     def get_permissions(self):
         permissoes = super().get_permissions()
@@ -215,7 +224,7 @@ class ClienteViewSet(AuditedModelViewSet):
         clientes = self.filter_queryset(
             self.get_queryset().filter(ativo=True)
         ).order_by(
-            "proximo_contato_data_hora",
+            F("proximo_contato_data_hora").asc(nulls_last=True),
             "nome",
             "pk",
         )

@@ -1,12 +1,13 @@
 # Kambio
 
-Sistema de gestão para revendas de veículos. O projeto está em desenvolvimento e atualmente utiliza Django no backend para administrar marcas, modelos e veículos em estoque.
+Sistema de gestão para revendas de veículos. O projeto está em desenvolvimento e utiliza Django no backend para administrar clientes e veículos em estoque.
 
 ## Funcionalidades atuais
 
 - Cadastro de marcas de veículos.
 - Cadastro de modelos associados a marcas.
 - Cadastro de veículos com identificação, características, aquisição e situação.
+- Cadastro e acompanhamento de clientes, contatos e histórico de interações.
 - Validação de dados únicos e formatos de placa, chassi e RENAVAM.
 - Interface administrativa do Django.
 - Relatórios de estoque em PDF, com filtros por query string.
@@ -30,6 +31,11 @@ kambio/
 │   ├── core/                 # Configuração principal do Django
 │   ├── accounts/             # Usuários, sessões e permissões
 │   ├── auditoria/            # Trilha de auditoria
+│   ├── clientes/             # Clientes, contatos, perfis e interações
+│   │   ├── api/              # Endpoints REST, filtros e serializers
+│   │   ├── migrations/       # Migrações do banco de dados
+│   │   ├── admin.py          # Configuração do Django Admin
+│   │   └── models.py         # Modelos do domínio
 │   ├── estoque/              # Marcas, modelos e veículos
 │   │   ├── api/              # Endpoints REST, filtros e serializers
 │   │   ├── migrations/       # Migrações do banco de dados
@@ -120,6 +126,7 @@ Acesse `http://127.0.0.1:8000/admin/` e autentique-se com o usuário criado pelo
 
 O painel permite administrar:
 
+- Clientes, contatos, perfis, origens e interações
 - Marcas
 - Modelos
 - Veículos
@@ -128,7 +135,7 @@ O painel permite administrar:
 
 ## API e relatórios
 
-A API REST está disponível sob `/api/v1/`. Os recursos atuais incluem marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação, relatórios e formato de erros está em [API.md](./API.md).
+A API REST está disponível sob `/api/v1/`. Os recursos incluem clientes, marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação, relatórios e formato de erros está em [API.md](./API.md).
 
 Os relatórios PDF são servidos nas rotas raiz `/relatorios/estoque/atual/` e `/relatorios/estoque/geral/`, fora do prefixo `/api/v1/`. Ambos exigem sessão autenticada e a permissão `estoque.view_inventory_analytics`, concedida aos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`.
 
