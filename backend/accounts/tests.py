@@ -5,6 +5,7 @@ from django.contrib.auth.models import Group, Permission
 from django.test import Client, TestCase
 from rest_framework.test import APIClient
 
+from axes.models import AccessAttempt, AccessFailureLog, AccessLog
 from auditoria.models import RegistroAuditoria
 
 
@@ -136,6 +137,158 @@ class SessionAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["status"], 400)
+
+    def test_api_login_locks_only_the_failed_username_and_ip(self):
+        token = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+
+        for _ in range(5):
+            response = self.client.post(
+                "/api/v1/auth/session/",
+                data=json.dumps(
+                    {"username": "ana.silva", "password": "wrong"}
+                ),
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=token,
+            )
+
+        self.assertEqual(response.status_code, 429)
+        attempt = AccessAttempt.objects.get(
+            username="ana.silva",
+            ip_address="127.0.0.1",
+        )
+        self.assertEqual(attempt.failures_since_start, 5)
+        self.assertEqual(
+            AccessFailureLog.objects.filter(username="ana.silva").count(),
+            5,
+        )
+        self.assertNotIn("ana.silva", response.content.decode())
+
+        locked_retry = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {"username": "ana.silva", "password": "another-wrong-password"}
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(locked_retry.status_code, 429)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.failures_since_start, 5)
+        self.assertEqual(
+            AccessFailureLog.objects.filter(username="ana.silva").count(),
+            5,
+        )
+
+        other_user = get_user_model().objects.create_user(
+            username="bruno.silva",
+            full_name="Bruno Silva",
+            password="Secure-test-password-2026",
+        )
+        other_login = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {
+                    "username": other_user.username,
+                    "password": "Secure-test-password-2026",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(other_login.status_code, 200)
+
+        self.client.post(
+            "/api/v1/auth/logout/",
+            data="{}",
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+        another_ip_login = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {
+                    "username": self.user.username,
+                    "password": "Secure-test-password-2026",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+            REMOTE_ADDR="192.0.2.10",
+        )
+        self.assertEqual(another_ip_login.status_code, 200)
+
+    def test_successful_api_login_resets_failures_and_records_access(self):
+        token = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+        for _ in range(2):
+            self.client.post(
+                "/api/v1/auth/session/",
+                data=json.dumps(
+                    {"username": self.user.username, "password": "wrong"}
+                ),
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=token,
+            )
+
+        accepted = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {
+                    "username": self.user.username,
+                    "password": "Secure-test-password-2026",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+
+        self.assertEqual(accepted.status_code, 200)
+        self.assertFalse(
+            AccessAttempt.objects.filter(username=self.user.username).exists()
+        )
+        access_log = AccessLog.objects.get(username=self.user.username)
+        self.client.post(
+            "/api/v1/auth/logout/",
+            data="{}",
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+        access_log.refresh_from_db()
+        self.assertIsNotNone(access_log.logout_time)
+
+    def test_admin_login_records_failed_and_successful_access(self):
+        admin_user = get_user_model().objects.create_superuser(
+            username="admin.login",
+            full_name="Admin Login",
+            password="Secure-admin-password-2026",
+        )
+        client = Client()
+
+        failed = client.post(
+            "/admin/login/",
+            {"username": admin_user.username, "password": "wrong"},
+        )
+        self.assertEqual(failed.status_code, 200)
+        self.assertTrue(
+            AccessFailureLog.objects.filter(username=admin_user.username).exists()
+        )
+
+        accepted = client.post(
+            "/admin/login/",
+            {
+                "username": admin_user.username,
+                "password": "Secure-admin-password-2026",
+                "next": "/admin/",
+            },
+        )
+        self.assertEqual(accepted.status_code, 302)
+        self.assertTrue(
+            AccessLog.objects.filter(username=admin_user.username).exists()
+        )
+        logout = client.post("/admin/logout/")
+        self.assertEqual(logout.status_code, 200)
+        self.assertIsNotNone(
+            AccessLog.objects.get(username=admin_user.username).logout_time
+        )
 
     def test_admin_user_creation_is_audited_without_password(self):
         admin_user = get_user_model().objects.create_superuser(
