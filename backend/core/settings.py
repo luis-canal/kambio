@@ -103,6 +103,9 @@ AXES_COOLOFF_TIME = timedelta(hours=2)
 AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
 AXES_RESET_ON_SUCCESS = True
 AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+AXES_COOLOFF_MESSAGE = (
+    "Acesso temporariamente bloqueado. Tente novamente mais tarde."
+)
 AXES_ENABLE_ADMIN = True
 AXES_ENABLE_ACCESS_FAILURE_LOG = True
 AXES_DISABLE_ACCESS_LOG = False

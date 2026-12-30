@@ -134,7 +134,11 @@ O painel permite administrar:
 - Registros de auditoria (somente leitura)
 - Acessos e Segurança: tentativas, falhas e registros de login/logout; tentativas podem ser desbloqueadas por usuário + IP
 
-Cada desbloqueio manual registra o administrador responsável, o usuário e IP afetados, a quantidade de tentativas removidas e a data/hora. O histórico de desbloqueios é somente leitura.
+O login bloqueia a combinação usuário + IP após 5 falhas por 2 horas. Novas tentativas durante o bloqueio não renovam o prazo, e um login bem-sucedido limpa as falhas dessa combinação. Usuários distintos na mesma rede não compartilham a contagem.
+
+Cada desbloqueio manual registra o administrador responsável, o usuário e IP afetados, a quantidade de tentativas removidas e a data/hora. O histórico de desbloqueios é somente leitura e permanece separado da auditoria de alterações de negócio. Após atualizar a aplicação ou suas dependências, execute `./.venv/bin/python manage.py migrate` para aplicar as migrações do Axes e do registro de desbloqueios.
+
+Em produção atrás de proxy reverso, configure a resolução de IP do Axes somente com cabeçalhos assegurados pelo proxy confiável; não confie diretamente em `X-Forwarded-For` fornecido pelo cliente.
 
 ## API e relatórios
 

@@ -62,7 +62,15 @@ Resposta `200 OK`:
 }
 ```
 
-O navegador recebe o cookie de sessão `sessionid`. O login rotaciona o token CSRF; use o novo `csrfToken` da resposta ou o valor atualizado do cookie `csrftoken` nas próximas requisições. Credenciais inválidas retornam `400 Bad Request` sem revelar se o usuário existe. Requisição sem CSRF válido retorna `403 Forbidden`.
+O navegador recebe o cookie de sessão `sessionid`. O login rotaciona o token CSRF; use o novo `csrfToken` da resposta ou o valor atualizado do cookie `csrftoken` nas próximas requisições. Credenciais inválidas retornam `400 Bad Request` com a mensagem genérica `Credenciais inválidas.`, tanto para um usuário existente quanto para um identificador inexistente.
+
+Após 5 falhas para a mesma combinação de usuário e IP, o acesso dessa combinação fica bloqueado por 2 horas. Novas tentativas durante o bloqueio não prolongam o prazo; um login bem-sucedido limpa as falhas daquela combinação. O bloqueio retorna `429 Too Many Requests` com uma mensagem genérica:
+
+```text
+Acesso temporariamente bloqueado. Tente novamente mais tarde.
+```
+
+Usuários diferentes na mesma rede e o mesmo usuário em outro IP têm contagens independentes. Requisição sem CSRF válido retorna `403 Forbidden`.
 
 ### Encerrar sessão
 
@@ -404,12 +412,15 @@ Códigos comuns:
 | `403` | Sessão ausente, permissão insuficiente ou CSRF inválido |
 | `404` | Recurso não encontrado |
 | `405` | Método HTTP não permitido |
+| `429` | Limite de falhas de login atingido para usuário + IP |
 
 ## Auditoria
 
 Criações, alterações e exclusões feitas pela API e pelo Django Admin são registradas com responsável, ação, entidade, identificador e data/hora. Alterações guardam os valores anteriores e posteriores. Senhas nunca são incluídas.
 
 Os registros são gerados pelo backend e podem ser consultados em modo somente leitura por usuários autorizados na seção **Auditoria** do Django Admin. Ainda não há endpoint REST para consultar auditoria.
+
+Os eventos de autenticação são separados da auditoria de negócio e aparecem na seção **Acessos e Segurança** do Django Admin. Tentativas, falhas e eventos de login/logout são fornecidos pelo Axes. Um administrador autorizado pode desbloquear combinações usuário + IP na lista de tentativas; a ação remove todas as tentativas daquela combinação, mas mantém um registro somente leitura com o administrador, o usuário, o IP, a quantidade removida e a data/hora. Não há endpoint REST para esses eventos.
 
 ## Recursos ainda não disponíveis
 

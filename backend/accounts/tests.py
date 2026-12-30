@@ -1,9 +1,11 @@
 import json
+from datetime import timedelta
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.test import Client, RequestFactory, TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from axes.models import AccessAttempt, AccessFailureLog, AccessLog
@@ -137,8 +139,19 @@ class SessionAuthenticationTests(TestCase):
             content_type="application/json",
             HTTP_X_CSRFTOKEN=token,
         )
+        unknown_user_response = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {"username": "usuario.inexistente", "password": "wrong"}
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["status"], 400)
+        self.assertEqual(response.json(), unknown_user_response.json())
+        self.assertEqual(response.json()["detail"], "Credenciais inválidas.")
 
     def test_api_login_locks_only_the_failed_username_and_ip(self):
         token = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
@@ -159,11 +172,16 @@ class SessionAuthenticationTests(TestCase):
             ip_address="127.0.0.1",
         )
         self.assertEqual(attempt.failures_since_start, 5)
+        ultimo_erro = attempt.attempt_time
         self.assertEqual(
             AccessFailureLog.objects.filter(username="ana.silva").count(),
             5,
         )
         self.assertNotIn("ana.silva", response.content.decode())
+        self.assertEqual(
+            response.content.decode(),
+            "Acesso temporariamente bloqueado. Tente novamente mais tarde.",
+        )
 
         locked_retry = self.client.post(
             "/api/v1/auth/session/",
@@ -176,10 +194,27 @@ class SessionAuthenticationTests(TestCase):
         self.assertEqual(locked_retry.status_code, 429)
         attempt.refresh_from_db()
         self.assertEqual(attempt.failures_since_start, 5)
+        self.assertEqual(attempt.attempt_time, ultimo_erro)
         self.assertEqual(
             AccessFailureLog.objects.filter(username="ana.silva").count(),
             5,
         )
+
+        unknown_user_response = None
+        for _ in range(5):
+            unknown_user_response = self.client.post(
+                "/api/v1/auth/session/",
+                data=json.dumps(
+                    {
+                        "username": "usuario.inexistente",
+                        "password": "wrong",
+                    }
+                ),
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=token,
+            )
+        self.assertEqual(unknown_user_response.status_code, 429)
+        self.assertEqual(unknown_user_response.content, response.content)
 
         other_user = get_user_model().objects.create_user(
             username="bruno.silva",
@@ -256,6 +291,39 @@ class SessionAuthenticationTests(TestCase):
         )
         access_log.refresh_from_db()
         self.assertIsNotNone(access_log.logout_time)
+
+    def test_lockout_expires_after_two_hours(self):
+        tentativa_expirada = AccessAttempt.objects.create(
+            username=self.user.username,
+            ip_address="127.0.0.1",
+            user_agent="Teste",
+            http_accept="*/*",
+            path_info="/api/v1/auth/session/",
+            get_data="",
+            post_data="",
+            failures_since_start=5,
+        )
+        AccessAttempt.objects.filter(pk=tentativa_expirada.pk).update(
+            attempt_time=timezone.now() - timedelta(hours=2, seconds=1)
+        )
+        token = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+
+        response = self.client.post(
+            "/api/v1/auth/session/",
+            data=json.dumps(
+                {
+                    "username": self.user.username,
+                    "password": "Secure-test-password-2026",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            AccessAttempt.objects.filter(username=self.user.username).exists()
+        )
 
     def test_admin_login_records_failed_and_successful_access(self):
         admin_user = get_user_model().objects.create_superuser(
