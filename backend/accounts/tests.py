@@ -1,12 +1,14 @@
 import json
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
-from django.test import Client, TestCase
+from django.test import Client, RequestFactory, TestCase
 from rest_framework.test import APIClient
 
 from axes.models import AccessAttempt, AccessFailureLog, AccessLog
 from auditoria.models import RegistroAuditoria
+from .models import RegistroDesbloqueioAcesso
 
 
 class SessionAuthenticationTests(TestCase):
@@ -321,3 +323,118 @@ class SessionAuthenticationTests(TestCase):
         )
         self.assertEqual(entry.responsavel, admin_user)
         self.assertNotIn("password", str(entry.alteracoes))
+
+
+class AccessSecurityAdminTests(TestCase):
+    def setUp(self):
+        self.admin_user = get_user_model().objects.create_superuser(
+            username="admin.seguranca",
+            full_name="Admin Segurança",
+            password="Secure-admin-password-2026",
+        )
+        self.client = Client()
+        self.client.force_login(self.admin_user)
+
+    def test_unlock_action_clears_the_user_ip_pair_and_keeps_audit(self):
+        primeira_tentativa = AccessAttempt.objects.create(
+            username="usuario.bloqueado",
+            ip_address="192.0.2.1",
+            user_agent="Navegador A",
+            http_accept="*/*",
+            path_info="/api/v1/auth/session/",
+            get_data="",
+            post_data="",
+            failures_since_start=5,
+        )
+        AccessAttempt.objects.create(
+            username="usuario.bloqueado",
+            ip_address="192.0.2.1",
+            user_agent="Navegador B",
+            http_accept="*/*",
+            path_info="/admin/login/",
+            get_data="",
+            post_data="",
+            failures_since_start=2,
+        )
+        AccessAttempt.objects.create(
+            username="usuario.bloqueado",
+            ip_address="192.0.2.2",
+            user_agent="Navegador A",
+            http_accept="*/*",
+            path_info="/api/v1/auth/session/",
+            get_data="",
+            post_data="",
+            failures_since_start=1,
+        )
+
+        response = self.client.post(
+            "/admin/axes/accessattempt/",
+            {
+                "action": "desbloquear_combinacoes_selecionadas",
+                "_selected_action": [str(primeira_tentativa.pk)],
+                "index": "0",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            AccessAttempt.objects.filter(
+                username="usuario.bloqueado",
+                ip_address="192.0.2.1",
+            ).exists()
+        )
+        self.assertTrue(
+            AccessAttempt.objects.filter(
+                username="usuario.bloqueado",
+                ip_address="192.0.2.2",
+            ).exists()
+        )
+        registro = RegistroDesbloqueioAcesso.objects.get()
+        self.assertEqual(registro.administrador, self.admin_user)
+        self.assertEqual(registro.administrador_username, "admin.seguranca")
+        self.assertEqual(registro.usuario_username, "usuario.bloqueado")
+        self.assertEqual(registro.ip_address, "192.0.2.1")
+        self.assertEqual(registro.tentativas_removidas, 2)
+
+    def test_access_security_models_are_grouped_and_unlock_audit_is_read_only(self):
+        request = RequestFactory().get("/admin/")
+        request.user = self.admin_user
+
+        app_list = admin.site.get_app_list(request)
+        security_app = next(app for app in app_list if app["app_label"] == "axes")
+        account_app = next(app for app in app_list if app["app_label"] == "accounts")
+        security_model_names = {
+            model["object_name"] for model in security_app["models"]
+        }
+        account_model_names = {
+            model["object_name"] for model in account_app["models"]
+        }
+
+        self.assertEqual(security_app["name"], "Acessos e Segurança")
+        self.assertIn("AccessAttempt", security_model_names)
+        self.assertIn("AccessFailureLog", security_model_names)
+        self.assertIn("AccessLog", security_model_names)
+        self.assertIn("RegistroDesbloqueioAcesso", security_model_names)
+        self.assertNotIn("RegistroDesbloqueioAcesso", account_model_names)
+
+        security_app_index = admin.site.get_app_list(request, app_label="axes")
+        security_app_model_names = {
+            model["object_name"]
+            for model in security_app_index[0]["models"]
+        }
+        self.assertIn("RegistroDesbloqueioAcesso", security_app_model_names)
+        self.assertEqual(self.client.get("/admin/axes/").status_code, 200)
+
+        for path in (
+            "/admin/axes/accessattempt/",
+            "/admin/axes/accessfailurelog/",
+            "/admin/axes/accesslog/",
+            "/admin/accounts/registrodesbloqueioacesso/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
+        registro_admin = admin.site._registry[RegistroDesbloqueioAcesso]
+        self.assertFalse(registro_admin.has_add_permission(request))
+        self.assertFalse(registro_admin.has_change_permission(request))
+        self.assertFalse(registro_admin.has_delete_permission(request))

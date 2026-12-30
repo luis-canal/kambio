@@ -132,6 +132,9 @@ O painel permite administrar:
 - Veículos
 - Funcionários e grupos de permissões
 - Registros de auditoria (somente leitura)
+- Acessos e Segurança: tentativas, falhas e registros de login/logout; tentativas podem ser desbloqueadas por usuário + IP
+
+Cada desbloqueio manual registra o administrador responsável, o usuário e IP afetados, a quantidade de tentativas removidas e a data/hora. O histórico de desbloqueios é somente leitura.
 
 ## API e relatórios
 
