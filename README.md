@@ -8,6 +8,8 @@ Sistema de gestão para revendas de veículos. O projeto está em desenvolviment
 - Cadastro de modelos associados a marcas.
 - Cadastro de veículos com identificação, características, aquisição e situação.
 - Cadastro e acompanhamento de clientes, contatos e histórico de interações.
+- Títulos financeiros a pagar/receber, parcelamento e baixas parciais.
+- Contas financeiras, transferências internas, fluxo de caixa e resultado por veículo.
 - Validação de dados únicos e formatos de placa, chassi e RENAVAM.
 - Interface administrativa do Django.
 - Relatórios de estoque em PDF, com filtros por query string.
@@ -41,7 +43,8 @@ kambio/
 │   │   ├── migrations/       # Migrações do banco de dados
 │   │   ├── admin.py          # Configuração do Django Admin
 │   │   └── models.py         # Modelos do domínio
-│   ├── relatorios/           # Relatórios HTML/PDF do estoque
+│   ├── financeiro/           # Títulos, parcelas, caixa e integrações financeiras
+│   ├── relatorios/           # Relatórios HTML/PDF de estoque e financeiro
 │   │   ├── services/         # Consultas de estoque e motor PDF
 │   │   ├── templates/        # Templates dos relatórios
 │   │   └── static/           # CSS para PDF
@@ -145,6 +148,12 @@ Em produção atrás de proxy reverso, configure a resolução de IP do Axes som
 A API REST está disponível sob `/api/v1/`. Os recursos incluem clientes, marcas, modelos, veículos e autenticação por sessão. A documentação de endpoints, permissões, filtros, paginação, relatórios e formato de erros está em [API.md](./API.md).
 
 Os relatórios PDF são servidos nas rotas raiz `/relatorios/estoque/atual/` e `/relatorios/estoque/geral/`, fora do prefixo `/api/v1/`. Ambos exigem sessão autenticada e a permissão `estoque.view_inventory_analytics`, concedida aos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`.
+
+O app Financeiro centraliza contas a pagar/receber, baixas, saldo de contas e transferências. Seu fluxo de caixa usa as movimentações efetivas alocadas às parcelas; o fluxo futuro usa vencimentos. Consulte [API.md](./API.md) para endpoints, filtros e permissões. O grupo `FUNCIONÁRIO` recebe acesso operacional e analítico ao Financeiro por padrão.
+
+Anexos financeiros são salvos em `backend/media/` por padrão. Em produção, configure `KAMBIO_MEDIA_ROOT` e o servidor de arquivos para disponibilizar os documentos.
+
+O valor de aquisição legado de `EntradaEstoque` permanece histórico e não é convertido automaticamente em conta ou baixa financeira; migre esses dados somente com informações confirmadas de vencimento e liquidação.
 
 Funcionários usam o modelo de usuário do Django com identificador UUID. As permissões são atribuídas pelos grupos `ADMINISTRADOR` e `FUNCIONÁRIO`; operações que alteram preço anunciado ou situação de veículo exigem permissões específicas.
 

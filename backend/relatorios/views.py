@@ -4,6 +4,9 @@ from django.http import HttpResponse, HttpResponseBadRequest
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from financeiro.models import MovimentacaoCaixa
+from relatorios.services.financeiro_service import get_cash_flow_report
+
 from estoque.models import EntradaEstoque
 from .services.estoque_service import (
     get_current_inventory_report,
@@ -108,3 +111,46 @@ def estoque_geral(request):
         template_name="relatorios/estoque_geral.html",
         filename="estoque-geral.pdf",
     )
+
+
+@login_required
+@permission_required("financeiro.view_analise_financeira", raise_exception=True)
+def fluxo_caixa_financeiro(request):
+    context = get_cash_flow_report(request.GET or None)
+    if not context["filterset"].is_valid():
+        return HttpResponseBadRequest(
+            "; ".join(
+                f"{campo}: {', '.join(erro)}"
+                for campo, erro in context["filterset"].errors.items()
+            )
+        )
+    context["emitted_at"] = timezone.localtime()
+    context["filters_applied"] = [
+        f"Período: {context['period']}",
+        *(
+            [f"Categoria: {context['filterset'].cleaned_data['categoria']}"]
+            if context["filterset"].cleaned_data["categoria"]
+            else []
+        ),
+        *(
+            [
+                "Tipo: "
+                + dict(MovimentacaoCaixa.Tipo.choices)[
+                    context["filterset"].cleaned_data["tipo"]
+                ]
+            ]
+            if context["filterset"].cleaned_data["tipo"]
+            else []
+        ),
+    ]
+    html = render_to_string(
+        "relatorios/fluxo_caixa_financeiro.html",
+        context,
+        request=request,
+    )
+    pdf = render_pdf(html, base_url=request.build_absolute_uri("/"))
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = (
+        'inline; filename="fluxo-caixa-financeiro.pdf"'
+    )
+    return response

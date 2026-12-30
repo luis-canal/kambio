@@ -111,6 +111,76 @@ Permissões granulares de veículo:
 
 Marcas e modelos não podem ser excluídos fisicamente; use `ativo=false` para desativá-los. Veículos com entradas de estoque não podem ser excluídos mesmo que o usuário tenha as permissões de exclusão. Grupos e permissões podem ser administrados no Django Admin. Os grupos `ADMINISTRADOR` e `FUNCIONÁRIO` recebem `estoque.view_inventory_analytics` por padrão.
 
+## Recursos do Financeiro
+
+O Financeiro é a fonte única dos títulos, parcelas e movimentações da revenda. As rotas abaixo exigem sessão autenticada. O grupo `FUNCIONÁRIO` pode consultar e cadastrar os recursos operacionais; `ADMINISTRADOR` tem todas as permissões. Nenhum título, parcela, movimentação ou transferência pode ser excluído fisicamente.
+
+| Recurso | Coleção/ação | Detalhe |
+|---|---|---|
+| Categorias | `/api/v1/financeiro/categorias/` | `/api/v1/financeiro/categorias/{id}/` |
+| Títulos a pagar/receber | `/api/v1/financeiro/titulos/` | `/api/v1/financeiro/titulos/{id}/` |
+| Cancelar título/parcela | `/api/v1/financeiro/titulos/{id}/cancelar/` | POST; pode receber `parcela_id` |
+| Contas financeiras | `/api/v1/financeiro/contas/` | `/api/v1/financeiro/contas/{id}/` |
+| Desativar conta | `/api/v1/financeiro/contas/{id}/desativar/` | POST |
+| Registrar pagamento/recebimento | `/api/v1/financeiro/registrar-movimentacao/` | POST |
+| Movimentações efetivadas | `/api/v1/financeiro/movimentacoes/` | `/api/v1/financeiro/movimentacoes/{id}/` |
+| Transferências internas | `/api/v1/financeiro/transferencias/` | `/api/v1/financeiro/transferencias/{id}/` |
+| Fechamentos | `/api/v1/financeiro/fechamentos/` | `/api/v1/financeiro/fechamentos/{id}/` |
+| Reabrir período | `/api/v1/financeiro/fechamentos/{id}/reabrir/` | POST |
+| Anexos | `/api/v1/financeiro/anexos/` | `/api/v1/financeiro/anexos/{id}/` |
+| Saldos por conta | `/api/v1/financeiro/saldos/` | — |
+| Fluxo realizado | `/api/v1/financeiro/fluxo-caixa/` | — |
+| Fluxo futuro | `/api/v1/financeiro/fluxo-futuro/` | — |
+| Contas abertas/vencidas | `/api/v1/financeiro/contas-abertas/` | — |
+| Resultado por veículo | `/api/v1/financeiro/veiculos/{id}/` | — |
+
+Categorias têm natureza `despesa` ou `receita`, podem ter uma subcategoria e são obrigatórias nos títulos. Categorias iniciais cobrem aquisição, peças, serviços, documentação, transporte, despesas fixas/administrativas, comissões, vendas de veículos e outras receitas. Categorias usadas não podem trocar de natureza. Títulos `a_pagar` usam categoria de despesa; títulos `a_receber`, categoria de receita.
+
+O título exige `descricao`, `natureza`, `categoria`, `valor`, `data_competencia` e uma lista `parcelas_para_criar`. Cada parcela recebe `valor`, `data_vencimento` e, opcionalmente, `numero` e `observacoes`. A soma das parcelas deve ser exatamente igual ao valor líquido (`valor`). `valor_bruto` é opcional e representa o valor negociado antes de descontos; quando omitido, é igual a `valor` e não há desconto. `cliente` é o ID do cadastro em Clientes; o perfil inicial `Fornecedor/prestador` permite classificar empresas e prestadores sem duplicar o cadastro. `veiculo` é opcional. A origem futura pode usar `origem_tipo`, `origem_id` e `chave_idempotencia`; repetir a mesma chave e os mesmos dados retorna o título existente, e reutilizá-la com dados diferentes é rejeitado.
+
+Exemplo de título a receber parcelado:
+
+```http
+POST /api/v1/financeiro/titulos/
+Content-Type: application/json
+X-CSRFToken: token-csrf
+
+{
+  "descricao": "Venda de veículo",
+  "natureza": "a_receber",
+  "categoria": 10,
+  "valor": "30000.00",
+  "valor_bruto": "30000.00",
+  "data_competencia": "2026-01-05",
+  "data_emissao": "2026-01-05",
+  "parcelas_para_criar": [
+    {"numero": 1, "valor": "10000.00", "data_vencimento": "2026-01-05"},
+    {"numero": 2, "valor": "10000.00", "data_vencimento": "2026-02-05"},
+    {"numero": 3, "valor": "10000.00", "data_vencimento": "2026-03-05"}
+  ]
+}
+```
+
+Títulos são somente leitura após a criação. Para corrigir um título sem baixas, cancele-o e registre outro; o cancelamento é bloqueado se houver parcela paga/recebida. A situação da parcela é calculada pelas baixas e vencimento (`aberta`, `parcial`, `liquidada`, `vencida` ou `cancelada`); não é editável diretamente.
+
+Uma baixa exige `tipo` (`entrada`/`saida`), `valor`, `data`, `conta`, `forma_pagamento` e `alocacoes` (cada uma com `parcela_id` e `valor`). A soma das alocações deve ser igual ao movimento, cada alocação precisa corresponder à natureza e não pode superar o saldo da parcela. Pagamentos/recebimentos parciais usam novas movimentações para o saldo remanescente. Métodos disponíveis: `pix`, `dinheiro`, `transferencia`, `cartao`, `boleto`, `cheque` e `outra`.
+
+Uma conta financeira tem `nome`, `tipo` (`caixa`, `bancaria` ou `outra`), `saldo_inicial`, `data_saldo_inicial` e `ativa`. O saldo atual é derivado do saldo inicial e do livro de movimentações. O saldo inicial não pode ser alterado após a primeira movimentação; contas com histórico devem ser desativadas, não excluídas.
+
+Uma transferência exige `conta_origem`, `conta_destino`, `valor`, `data` e `forma_pagamento`. O Financeiro registra uma saída e uma entrada internas, vinculadas à transferência. Elas alteram os saldos das contas, mas não aparecem como receita ou despesa nos relatórios operacionais.
+
+`GET /api/v1/financeiro/fluxo-caixa/` exige `data_inicio` e `data_fim` inclusivas (`YYYY-MM-DD`); aceita `categoria` e `tipo=entrada|saida`. A resposta contém linhas por alocação e `total_entradas`, `total_saidas` e `saldo_liquido`. Transferências internas são excluídas. O fluxo futuro aceita `data_inicio`, `data_fim` e `natureza=a_pagar|a_receber`; sem data inicial, consulta vencimentos a partir de hoje. Contas abertas aceitam `vencidas=true|false`. O resultado do veículo separa valor negociado, descontos, valor líquido contratado, custos diretos, resultado bruto, valores recebidos/pagos e pendências.
+
+O campo legado `estoque.EntradaEstoque.valor_aquisicao` permanece histórico e somente leitura; não é importado automaticamente como título ou pagamento, pois não contém dados de vencimento, liquidação ou conta utilizada. Para obter resultado financeiro completo de veículos antigos, registre no Financeiro os valores históricos confirmados com suas condições corretas.
+
+`POST /api/v1/financeiro/fechamentos/` recebe `ano`, `mes` e, opcionalmente, `observacoes`. Um período fechado bloqueia títulos com competência/vencimento naquele mês e movimentações efetivas nele. A reabertura exige a permissão de alteração do fechamento e é auditada. Anexos aceitam upload multipart com `arquivo`, `nome` e pelo menos um de `titulo` ou `movimentacao`. Em desenvolvimento, os arquivos ficam sob `backend/media/`; em produção, o servidor de arquivos deve servir o caminho configurado em `KAMBIO_MEDIA_ROOT`.
+
+Permissões relevantes: `financeiro.view_analise_financeira` para saldos, consultas consolidadas e relatórios; `financeiro.change_titulofinanceiro` para cancelar título/parcela; `financeiro.change_contafinanceira` para desativar uma conta; `financeiro.change_fechamentofinanceiro` para reabrir um período. O grupo `FUNCIONÁRIO` recebe as permissões operacionais e analíticas, mas não exclusão física.
+
+## Relatório PDF de fluxo de caixa
+
+`GET /relatorios/financeiro/fluxo-caixa/` retorna PDF inline e exige sessão autenticada com `financeiro.view_analise_financeira`. Aceita `mes` (1–12), `ano` (a partir de 2000), `categoria` (ID) e `tipo=entrada|saida`; sem mês/ano, usa o período corrente. O relatório soma somente alocações de pagamentos/recebimentos efetivados no mês; transferências internas não entram nos totais.
+
 ## Recursos de clientes
 
 Os endpoints de clientes exigem sessão autenticada. `GET`, `HEAD` e `OPTIONS` exigem a permissão `view` do modelo; `POST` exige `add`, `PUT` e `PATCH` exigem `change`, e `DELETE` exige `delete`. O grupo inicial `FUNCIONÁRIO` pode consultar, cadastrar e editar clientes, contatos, endereços, vínculos de perfil e interações; pode excluir contatos, endereços e vínculos de perfil. Para catálogos, esse grupo tem acesso somente de leitura. O grupo `ADMINISTRADOR` recebe todas as permissões por padrão.

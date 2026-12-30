@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'auditoria.apps.AuditoriaConfig',
     'clientes.apps.ClientesConfig',
     'estoque.apps.EstoqueConfig',
+    'financeiro.apps.FinanceiroConfig',
     'relatorios.apps.RelatoriosConfig',
 ]
 
@@ -163,6 +164,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = Path(os.environ.get('KAMBIO_MEDIA_ROOT', BASE_DIR / 'media'))
 
 
 # Email

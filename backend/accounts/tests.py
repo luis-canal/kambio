@@ -64,6 +64,18 @@ class SessionAuthenticationTests(TestCase):
                 codename="view_perfilrelacionamento",
             ).exists()
         )
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="financeiro",
+                codename="add_titulofinanceiro",
+            ).exists()
+        )
+        self.assertTrue(
+            employee_group.permissions.filter(
+                content_type__app_label="financeiro",
+                codename="view_analise_financeira",
+            ).exists()
+        )
         self.assertFalse(
             employee_group.permissions.filter(
                 content_type__app_label="clientes",

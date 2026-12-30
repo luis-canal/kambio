@@ -33,7 +33,13 @@ class ClienteModelTests(TestCase):
     def test_migracao_cria_catalogos_iniciais(self):
         self.assertSetEqual(
             set(PerfilRelacionamento.objects.values_list("nome", flat=True)),
-            {"Interessado", "Comprador", "Vendedor", "Consignante"},
+            {
+                "Interessado",
+                "Comprador",
+                "Vendedor",
+                "Consignante",
+                "Fornecedor/prestador",
+            },
         )
         self.assertSetEqual(
             set(OrigemContato.objects.values_list("nome", flat=True)),

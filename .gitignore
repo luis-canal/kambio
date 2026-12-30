@@ -4,6 +4,7 @@ venv/
 __pycache__/
 *.py[cod]
 *.sqlite3
+backend/media/
 .env
 
 # React / Node

@@ -1,0 +1,49 @@
+{% extends "relatorios/base_pdf.html" %}
+{% load relatorios_format %}
+
+{% block title %}Fluxo de caixa financeiro{% endblock %}
+{% block report_heading %}Fluxo de caixa financeiro{% endblock %}
+
+{% block content %}
+<section class="summary" aria-label="Resumo do período">
+    <div class="summary-card">
+        <span class="summary-label">Total de entradas</span>
+        <strong class="summary-value">R$ {{ report.total_entradas|br_number:2 }}</strong>
+    </div>
+    <div class="summary-card">
+        <span class="summary-label">Total de saídas</span>
+        <strong class="summary-value">R$ {{ report.total_saidas|br_number:2 }}</strong>
+    </div>
+    <div class="summary-card">
+        <span class="summary-label">Saldo líquido</span>
+        <strong class="summary-value">R$ {{ report.saldo_liquido|br_number:2 }}</strong>
+    </div>
+</section>
+
+<table>
+    <thead>
+        <tr>
+            <th>Data</th>
+            <th>Descrição</th>
+            <th>Categoria</th>
+            <th>Tipo</th>
+            <th>Conta</th>
+            <th class="center-cell">Valor</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for linha in report.linhas %}
+        <tr>
+            <td>{{ linha.data|date:"d/m/Y" }}</td>
+            <td>{{ linha.descricao }}</td>
+            <td>{{ linha.categoria }}</td>
+            <td>{{ linha.tipo|capfirst }}</td>
+            <td>{{ linha.conta }}</td>
+            <td class="money-cell">R$ {{ linha.valor|br_number:2 }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">Nenhuma movimentação encontrada no período.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

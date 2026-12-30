@@ -2,6 +2,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from django.db.models.fields.files import FieldFile
+
 from .models import RegistroAuditoria
 
 
@@ -17,6 +19,8 @@ SENSITIVE_FIELDS = {
 
 
 def _json_value(value):
+    if isinstance(value, FieldFile):
+        return value.name
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if isinstance(value, (Decimal, UUID)):
